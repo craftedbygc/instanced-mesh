@@ -177,7 +177,7 @@ describe('InstancedEntity.remove', () => {
     mesh.computeBVH();
     const entity = mesh.instances![1];
     entity.remove();
-    expect(mesh.bvh?.nodes[1]).toBeUndefined();
+    expect(mesh.bvh?.has(1)).toBe(false);
     expect(mesh.instancesCount).toBe(2);
     entity.remove();
     expect(mesh.instancesCount).toBe(2);

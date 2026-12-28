@@ -19,7 +19,7 @@ export default defineConfig({
     sourcemap: true,
     minify: false,
     rolldownOptions: {
-      external: /^(?:three|bvh\.js)(?:\/|$)/
+      external: /^three(?:\/|$)/
     }
   }
 });

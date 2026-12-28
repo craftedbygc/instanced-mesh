@@ -65,8 +65,7 @@ npm install @three.ez/instanced-mesh@beta three@0.187
     "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
     "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-    "@three.ez/instanced-mesh": "https://cdn.jsdelivr.net/npm/@three.ez/instanced-mesh@1.0.0-beta.1/build/index.js",
-    "bvh.js": "https://cdn.jsdelivr.net/npm/bvh.js@0.0.13/build/index.js"
+    "@three.ez/instanced-mesh": "https://cdn.jsdelivr.net/npm/@three.ez/instanced-mesh@1.0.0-beta.1/build/index.js"
   }
 }
 </script>

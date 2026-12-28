@@ -1,50 +1,34 @@
-import type {
-  BVHNode, CoordinateSystem as BVHCoordinateSystem, Frustum, onFrustumIntersectionCallback, onFrustumIntersectionLODCallback,
-  onIntersectionCallback, onIntersectionRayCallback
-} from 'bvh.js';
-import {
-  box3ToArray, BVH, HybridBuilder, vec3ToArray, WebGLCoordinateSystem as BVHWebGLCoordinateSystem,
-  WebGPUCoordinateSystem as BVHWebGPUCoordinateSystem
-} from 'bvh.js';
 import type { CoordinateSystem, Matrix4, Raycaster } from 'three';
-import type { Box3 } from 'three';
-import { WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three';
-import { writeSphereBox, writeTransformedBox } from '../utils/conservativeBoxes.js';
+import { Box3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three';
+import { nodeWidth, readBox } from '../utils/boxNodes.js';
+import { frustumPlanesSize, removeBoxMargin, writeFrustumPlanes } from '../utils/frustumPlanes.js';
 import { applyInverseSimilarityToPoint, getUniformScaleSqFromArray } from '../utils/matrixArray.js';
+import { BoxIndex } from './BoxIndex.js';
+import { leafBit, selectBoxes, selectBoxLevels, selectOverlappingBoxes, selectRayBoxes, visibleBit } from './BoxQueries.js';
 import type { InstancedMesh2 } from './InstancedMesh2.js';
 import { LeafBounds } from './LeafBounds.js';
 import type { LODList } from './LODInfo.js';
 
-/** Dynamic BVH of the instances of an `InstancedMesh2`, in mesh-local space, created by `InstancedMesh2.computeBVH`. */
+const _planes = new Float64Array(frustumPlanesSize);
+const _box = new Float64Array(6);
+const _cameraPosition = new Float64Array(3);
+const _visitedBox = new Box3();
+
+/**
+ * Dynamic BVH of the instances of an `InstancedMesh2`, in mesh-local space, created by `InstancedMesh2.computeBVH`.
+ * Changes are applied by the next selection or query.
+ */
 export class InstancedBVH {
   /** The mesh whose instances are indexed. */
   public readonly target: InstancedMesh2;
-  /** The bvh.js structure. */
-  public readonly bvh: BVH<unknown, number>;
-  /** Leaf of each stable ID, `undefined` for IDs without a leaf. Its length is the mesh capacity. */
-  public readonly nodes: (BVHNode<unknown, number> | undefined)[];
-  protected readonly _margin: number;
   protected _accurateCulling: boolean;
   /** What every leaf box encloses, read by each build. */
   protected readonly _leaves: LeafBounds;
-  protected readonly _origin = new Float64Array(3);
-  protected readonly _direction = new Float64Array(3);
-  protected readonly _box = new Float64Array(6);
-  protected readonly _cameraPosition = new Float64Array(3);
-  protected _levels = new Float64Array(0);
-  protected _onFrustumIntersection: onFrustumIntersectionCallback<unknown, number> | null = null;
-  protected readonly _onFrustumIntersectionWithoutMargin = (node: BVHNode<unknown, number>, frustum?: Frustum, mask?: number): void => {
-    if ((frustum as Frustum).isIntersectedMargin(node.box, mask as number, this._margin)) {
-      (this._onFrustumIntersection as onFrustumIntersectionCallback<unknown, number>)(node);
-    }
-  };
-
-  protected _onFrustumIntersectionLOD: onFrustumIntersectionLODCallback<unknown, number> | null = null;
-  protected readonly _onFrustumIntersectionLODWithoutMargin = (node: BVHNode<unknown, number>, level: number, frustum?: Frustum, mask?: number): void => {
-    if ((frustum as Frustum).isIntersectedMargin(node.box, mask as number, this._margin)) {
-      (this._onFrustumIntersectionLOD as onFrustumIntersectionLODCallback<unknown, number>)(node, level);
-    }
-  };
+  protected readonly _index: BoxIndex;
+  /** Squared LOD thresholds in mesh-local space. */
+  protected _thresholds = new Float64Array(0);
+  /** Results of the query in progress; a query started by a callback takes its own array. */
+  protected _found: Uint32Array | null = null;
 
   /**
    * @param margin Expansion of each leaf box.
@@ -55,17 +39,15 @@ export class InstancedBVH {
     if (!Number.isFinite(margin) || margin < 0) throw new RangeError('BVH margin must be a finite number >= 0.');
 
     this.target = target;
-    this._margin = margin;
     this._accurateCulling = accurateCulling;
-    this._leaves = new LeafBounds(getBBoxFromBSphere);
+    this._leaves = new LeafBounds(getBBoxFromBSphere, margin);
     this._leaves.box.copy(target.getCullingBox());
-    this.nodes = new Array<BVHNode<unknown, number> | undefined>(target._capacity);
-    this.bvh = new BVH(new HybridBuilder());
+    this._index = new BoxIndex(this._leaves, target._capacity);
   }
 
-  /** Expansion of each leaf box, for moving instances. */
+  /** Expansion of each leaf box. */
   public get margin(): number {
-    return this._margin;
+    return this._leaves.margin;
   }
 
   /** With margin > 0, culling tests leaf boxes without the margin. */
@@ -79,101 +61,88 @@ export class InstancedBVH {
   }
 
   /** Rebuilds the tree from every active instance, reading the current geometry bounds. */
-  // eslint-disable-next-line max-lines-per-function -- hot path: one specialized loop per box kind, measured faster than one loop with a branch or a separate method
   public create(): void {
     const target = this.target;
-    const leaves = this._leaves;
+    const index = this._index;
 
-    this.clear();
-    leaves.read(target);
+    index.clear();
+    this._leaves.read(target);
 
-    const count = target._activeInstanceCount;
+    if (!this._leaves.hasBounds) return;
 
-    if (count === 0 || !leaves.hasBounds) return;
-
-    const end = target._instanceIdEnd;
-    const matrices = target._matrixBuffer.array;
-    const boxes = new Array<Float32Array>(count);
-    const objects = new Uint32Array(count);
-    let index = 0;
-
-    if (leaves.useSphere) {
-      const radius = leaves.radius;
-
-      for (let id = 0; id < end; id++) {
-        if (!target.getActiveAt(id)) continue;
-
-        const box = new Float32Array(6);
-
-        writeSphereBox(matrices, id * 12, radius, box);
-        boxes[index] = box;
-        objects[index++] = id;
-      }
-    } else {
-      const centerX = leaves.centerX, centerY = leaves.centerY, centerZ = leaves.centerZ;
-      const extentX = leaves.extentX, extentY = leaves.extentY, extentZ = leaves.extentZ;
-
-      for (let id = 0; id < end; id++) {
-        if (!target.getActiveAt(id)) continue;
-
-        const box = new Float32Array(6);
-
-        writeTransformedBox(matrices, id * 12, centerX, centerY, centerZ, extentX, extentY, extentZ, box);
-        boxes[index] = box;
-        objects[index++] = id;
+    for (let id = 0, end = target._instanceIdEnd; id < end; id++) {
+      if (target.getActiveAt(id)) {
+        index.addPending(id, target.getVisibilityAt(id));
       }
     }
 
-    const nodes = this.nodes;
-
-    this.bvh.createFromArray(objects as unknown as number[], boxes, (node) => {
-      nodes[node.object as number] = node;
-    }, this._margin);
+    index.build(target._matrixBuffer.array);
   }
 
   /** Inserts the leaf of an active ID without a leaf. */
   public insert(id: number): void {
-    const leaves = this._leaves;
+    if (!this._leaves.hasBounds) return;
 
-    if (!leaves.hasBounds) return;
-
-    const box = new Float32Array(6);
-
-    leaves.write(this.target._matrixBuffer.array, id * 12, box);
-    this.nodes[id] = this.bvh.insert(id, box, this._margin);
+    this._index.insert(id, this.target.getVisibilityAt(id));
   }
 
-  /** Inserts the leaves of active IDs without a leaf, one at a time. */
+  /** Inserts the leaves of active IDs without a leaf. */
   public insertRange(ids: number[]): void {
     for (let i = 0, l = ids.length; i < l; i++) {
       this.insert(ids[i]);
     }
   }
 
-  /** Recomputes the leaf box of an ID from its matrix. */
+  /** Updates the leaf box of an ID after a change of its matrix. */
   public move(id: number): void {
-    const node = this.nodes[id];
-
-    if (node === undefined) return;
-
-    this._leaves.write(this.target._matrixBuffer.array, id * 12, node.box);
-    this.bvh.move(node, this._margin);
+    this._index.move(id);
   }
 
   /** Removes the leaf of an ID. */
   public delete(id: number): void {
-    const node = this.nodes[id];
-
-    if (node === undefined) return;
-
-    this.bvh.delete(node);
-    this.nodes[id] = undefined;
+    this._index.delete(id);
   }
 
   /** Removes every leaf. */
   public clear(): void {
-    this.bvh.clear();
-    this.nodes.fill(undefined);
+    this._index.clear();
+  }
+
+  /** Whether an ID has a leaf. */
+  public has(id: number): boolean {
+    return this._index.has(id);
+  }
+
+  /**
+   * Writes the leaf box of an ID, margin included, into `box`.
+   * @returns `box`, or `null` for IDs without a leaf.
+   */
+  public getBoxAt(id: number, box: Box3): Box3 | null {
+    this.refresh();
+
+    return this._index.readBoxAt(id, box) ? box : null;
+  }
+
+  /**
+   * Reports the boxes of the nodes `depth` levels below the root, for instance to draw the tree. Leaves above that depth, and those not in
+   * a node yet, are reported themselves.
+   * @param onBox Receives a box that is reused. It must not change the mesh.
+   */
+  public visitBoxes(depth: number, onBox: (box: Box3) => void): void {
+    this.refresh();
+
+    const index = this._index;
+    const nodes = index.nodes;
+    const level = Math.max(0, nodes.depth - Math.max(1, depth));
+    const slots = Math.ceil(index.treeSlots / nodeWidth ** level);
+
+    if (depth > 0) {
+      this.visitSlots(nodes.levels[level], 0, slots, onBox);
+    } else {
+      this.visitRoot(nodes.levels[level], slots, onBox);
+    }
+
+    this.visitSlots(nodes.levels[0], index.treeSlots, index.treeSlots + index.looseCount, onBox);
   }
 
   /** @internal Rebuilds the tree when the culling bounds of the target differ from those its leaves were built from. */
@@ -189,55 +158,77 @@ export class InstancedBVH {
   }
 
   /** @internal */
-  public resizeNodes(capacity: number): void {
-    this.nodes.length = capacity;
+  public setVisibleAt(id: number, visible: boolean): void {
+    this._index.setVisible(id, visible);
+  }
+
+  /** @internal */
+  public resize(capacity: number): void {
+    this._index.resize(capacity);
+  }
+
+  /** @internal Reads the capacity and the visibility of the target, which may have changed while it did not use this BVH. */
+  public synchronize(): void {
+    const target = this.target;
+    const capacity = target._capacity;
+    const index = this._index;
+
+    if (index.capacity !== capacity) {
+      this.resize(capacity);
+    }
+
+    for (let id = 0; id < capacity; id++) {
+      index.setVisible(id, target.getVisibilityAt(id));
+    }
   }
 
   /**
-   * Reports the leaves whose boxes intersect a frustum.
+   * Reports the IDs whose leaf boxes intersect a frustum, hidden ones included.
    * @param projScreenMatrix Projection, view and mesh world matrix product: the frustum in mesh-local space.
    */
   public frustumCulling(
-    projScreenMatrix: Matrix4, onFrustumIntersection: onFrustumIntersectionCallback<unknown, number>,
-    coordinateSystem: CoordinateSystem = WebGLCoordinateSystem, reversedDepth = false
+    projScreenMatrix: Matrix4, onFrustumIntersection: (id: number) => void, coordinateSystem: CoordinateSystem = WebGLCoordinateSystem,
+    reversedDepth = false
   ): void {
-    const bvh = this.bvh;
+    const found = this.takeFound();
 
-    bvh.frustum.coordinateSystem = getBVHCoordinateSystem(coordinateSystem, reversedDepth);
-    if (!this.cullsWithoutMargin()) {
-      bvh.frustumCulling(projScreenMatrix.elements, onFrustumIntersection);
-      return;
+    this.prepareFrustum(projScreenMatrix, coordinateSystem, reversedDepth);
+
+    const count = selectBoxes(this._index, _planes, leafBit, found);
+
+    for (let i = 0; i < count; i++) {
+      onFrustumIntersection(found[i]);
     }
 
-    const previous = this._onFrustumIntersection;
+    this._found = found;
+  }
 
-    this._onFrustumIntersection = onFrustumIntersection;
-    bvh.frustumCulling(projScreenMatrix.elements, this._onFrustumIntersectionWithoutMargin);
-    this._onFrustumIntersection = previous;
+  /** @internal Writes the visible IDs whose leaf boxes intersect a frustum into `target`; returns their count. */
+  public select(projScreenMatrix: Matrix4, coordinateSystem: CoordinateSystem, reversedDepth: boolean, target: Uint32Array): number {
+    this.prepareFrustum(projScreenMatrix, coordinateSystem, reversedDepth);
+    return selectBoxes(this._index, _planes, visibleBit, target);
   }
 
   /**
-   * @internal As `frustumCulling`, with the distance level each subtree proves, or `null` when it crosses a threshold.
-   * @returns `false`, without reporting leaves, when the world matrix has a nonuniform or zero scale.
+   * @internal As `select`, into the arrays and counts of `list`. The IDs whose distance level the tree does not prove are written at the end
+   * of the first array.
+   * @returns Start of those IDs, or -1, without selecting, when the world matrix has a nonuniform or zero scale.
    */
-  public frustumCullingLOD(
-    projScreenMatrix: Matrix4, matrixWorld: Matrix4, cameraMatrixWorld: Matrix4, list: LODList,
-    onFrustumIntersection: onFrustumIntersectionLODCallback<unknown, number>, coordinateSystem: CoordinateSystem = WebGLCoordinateSystem,
-    reversedDepth = false
-  ): boolean {
+  public selectLevels(
+    projScreenMatrix: Matrix4, matrixWorld: Matrix4, cameraMatrixWorld: Matrix4, list: LODList, coordinateSystem: CoordinateSystem,
+    reversedDepth: boolean
+  ): number {
     const world = matrixWorld.elements;
     const scaleSq = getUniformScaleSqFromArray(world);
 
-    if (!(scaleSq > 0)) return false;
+    if (!(scaleSq > 0)) return -1;
 
     const camera = cameraMatrixWorld.elements;
-    const position = this._cameraPosition;
-    const levels = this.writeLocalThresholds(list, scaleSq);
+    const thresholds = this.writeLocalThresholds(list, scaleSq);
 
-    applyInverseSimilarityToPoint(world, scaleSq, camera[12], camera[13], camera[14], position);
-    this.bvh.frustum.coordinateSystem = getBVHCoordinateSystem(coordinateSystem, reversedDepth);
-    this.reportLODIntersections(projScreenMatrix.elements, position, levels, onFrustumIntersection);
-    return true;
+    applyInverseSimilarityToPoint(world, scaleSq, camera[12], camera[13], camera[14], _cameraPosition);
+    this.prepareFrustum(projScreenMatrix, coordinateSystem, reversedDepth);
+    return selectBoxLevels(this._index, _planes, _cameraPosition, thresholds, list.arrays, list.counts);
   }
 
   /** @internal Whether every leaf box contains the instance point at `(x, y, z)`. */
@@ -254,72 +245,117 @@ export class InstancedBVH {
   }
 
   /**
-   * Reports the leaves whose boxes are crossed by a ray between `near` and `far`.
+   * Reports the IDs whose leaf boxes are crossed by a ray between `near` and `far`, hidden ones included.
    * @param raycaster Raycaster whose ray is in mesh-local space.
    */
-  public raycast(raycaster: Raycaster, onIntersection: onIntersectionRayCallback<number>): void {
-    const ray = raycaster.ray;
-    const origin = this._origin;
-    const direction = this._direction;
+  public raycast(raycaster: Raycaster, onIntersection: (id: number) => void): void {
+    const found = this.takeFound();
+    const origin = raycaster.ray.origin;
+    const direction = raycaster.ray.direction;
 
-    vec3ToArray(ray.origin, origin);
-    vec3ToArray(ray.direction, direction);
-    this.bvh.rayIntersections(direction, origin, onIntersection, raycaster.near, raycaster.far);
+    this.startPass();
+
+    const count = selectRayBoxes(
+      this._index, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, raycaster.near, raycaster.far, found
+    );
+
+    for (let i = 0; i < count; i++) {
+      onIntersection(found[i]);
+    }
+
+    this._found = found;
   }
 
   /**
-   * Reports the leaves whose boxes intersect a box.
+   * Reports the IDs whose leaf boxes intersect a box, hidden ones included.
    * @param target Box in mesh-local space.
    * @param onIntersection Returning `true` stops the query.
    * @returns `true` if a callback stopped the query.
    */
-  public intersectBox(target: Box3, onIntersection: onIntersectionCallback<number>): boolean {
-    const box = this._box;
+  public intersectBox(target: Box3, onIntersection: (id: number) => boolean): boolean {
+    const found = this.takeFound();
+    const min = target.min;
+    const max = target.max;
 
-    box3ToArray(target, box);
-    return this.bvh.intersectsBox(box, onIntersection);
+    this.startPass();
+    _box[0] = min.x;
+    _box[1] = max.x;
+    _box[2] = min.y;
+    _box[3] = max.y;
+    _box[4] = min.z;
+    _box[5] = max.z;
+
+    const count = selectOverlappingBoxes(this._index, _box, found);
+    let isStopped = false;
+
+    for (let i = 0; i < count && !isStopped; i++) {
+      isStopped = onIntersection(found[i]);
+    }
+
+    this._found = found;
+    return isStopped;
   }
 
-  private cullsWithoutMargin(): boolean {
-    return this._margin > 0 && this._accurateCulling;
+  /** The box of the root is not stored: no traversal tests it. */
+  private visitRoot(boxes: Float32Array, slots: number, onBox: (box: Box3) => void): void {
+    const root = new Box3();
+
+    this.visitSlots(boxes, 0, slots, (box) => {
+      root.union(box);
+    });
+
+    if (!root.isEmpty()) {
+      onBox(root);
+    }
+  }
+
+  private visitSlots(boxes: Float32Array, start: number, end: number, onBox: (box: Box3) => void): void {
+    for (let slot = start; slot < end; slot++) {
+      if (readBox(boxes, slot, _visitedBox)) {
+        onBox(_visitedBox);
+      }
+    }
+  }
+
+  private startPass(): void {
+    this._index.startPass(this.target._matrixBuffer.array);
+  }
+
+  private refresh(): void {
+    this._index.refresh(this.target._matrixBuffer.array);
+  }
+
+  private prepareFrustum(projScreenMatrix: Matrix4, coordinateSystem: CoordinateSystem, reversedDepth: boolean): void {
+    this.startPass();
+    writeFrustumPlanes(projScreenMatrix.elements, reversedDepth || coordinateSystem === WebGPUCoordinateSystem, _planes);
+
+    if (this._accurateCulling && this.margin > 0) {
+      removeBoxMargin(_planes, this.margin);
+    }
+  }
+
+  private takeFound(): Uint32Array {
+    const found = this._found;
+    const capacity = this._index.capacity;
+
+    this._found = null;
+    return found !== null && found.length >= capacity ? found : new Uint32Array(capacity);
   }
 
   private writeLocalThresholds(list: LODList, scaleSq: number): Float64Array {
     const thresholds = list.thresholds;
     const levelCount = list.levels.length;
 
-    if (this._levels.length !== levelCount) {
-      this._levels = new Float64Array(levelCount);
+    if (this._thresholds.length !== levelCount) {
+      this._thresholds = new Float64Array(levelCount);
     }
 
-    const levels = this._levels;
+    const localThresholds = this._thresholds;
 
     for (let i = 1; i < levelCount; i++) {
-      levels[i] = thresholds[i] / scaleSq;
+      localThresholds[i] = thresholds[i] / scaleSq;
     }
 
-    return levels;
+    return localThresholds;
   }
-
-  private reportLODIntersections(
-    projScreenMatrix: number[], position: Float64Array, levels: Float64Array,
-    onFrustumIntersection: onFrustumIntersectionLODCallback<unknown, number>
-  ): void {
-    const bvh = this.bvh;
-
-    if (!this.cullsWithoutMargin()) {
-      bvh.frustumCullingLOD(projScreenMatrix, position, levels, onFrustumIntersection);
-      return;
-    }
-
-    const previous = this._onFrustumIntersectionLOD;
-
-    this._onFrustumIntersectionLOD = onFrustumIntersection;
-    bvh.frustumCullingLOD(projScreenMatrix, position, levels, this._onFrustumIntersectionLODWithoutMargin);
-    this._onFrustumIntersectionLOD = previous;
-  }
-}
-
-function getBVHCoordinateSystem(coordinateSystem: CoordinateSystem, reversedDepth: boolean): BVHCoordinateSystem {
-  return reversedDepth || coordinateSystem === WebGPUCoordinateSystem ? BVHWebGPUCoordinateSystem : BVHWebGLCoordinateSystem;
 }

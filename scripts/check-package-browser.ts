@@ -33,8 +33,8 @@ function readReadmeImportMap(packageRoot: string, bases: Partial<Record<string, 
 }
 
 export async function checkPackageBrowser(root: string, packageRoot: string): Promise<void> {
-  const bases: Partial<Record<string, string>> = { '/library/': packageRoot, '/three/': join(root, 'node_modules/three'), '/bvh/': join(root, 'node_modules/bvh.js') };
-  const importMap = readReadmeImportMap(packageRoot, bases, { '@three.ez/instanced-mesh': '/library/', three: '/three/', 'bvh.js': '/bvh/' });
+  const bases: Partial<Record<string, string>> = { '/library/': packageRoot, '/three/': join(root, 'node_modules/three') };
+  const importMap = readReadmeImportMap(packageRoot, bases, { '@three.ez/instanced-mesh': '/library/', three: '/three/' });
   process.env['PLAYWRIGHT_BROWSERS_PATH'] ??= join(root, '.cache/ms-playwright');
   const { chromium } = await import('playwright');
   const browser = await chromium.launch();

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Box3, BoxGeometry, BufferGeometry, Euler, Frustum, Matrix4, MeshBasicMaterial, OrthographicCamera, Quaternion, Ray, Raycaster, Sphere, SphereGeometry, Vector3, WebGLCoordinateSystem, WebGPUCoordinateSystem } from 'three';
-import type { BVHNode } from 'bvh.js';
 import { InstancedMesh2 } from '../../src/index.js';
 import type { InstancedBVH } from '../../src/core/InstancedBVH.js';
 import { prepareBufferContext } from '../helpers/prepareBufferContext.js';
@@ -39,9 +38,9 @@ function populate(mesh: InstancedMesh2): void {
 }
 
 function leafBox(bvh: InstancedBVH, id: number): number[] {
-  const node = bvh.nodes[id];
-  expect(node).toBeDefined();
-  return Array.from(node!.box);
+  const box = bvh.getBoxAt(id, new Box3());
+  expect(box).not.toBeNull();
+  return [box!.min.x, box!.max.x, box!.min.y, box!.max.y, box!.min.z, box!.max.z];
 }
 
 function referenceBox(geometry: BufferGeometry, matrix: Matrix4, margin = 0): number[] {
@@ -63,11 +62,8 @@ function expectBox(actual: number[], expected: number[]): void {
 
 function leafIds(bvh: InstancedBVH): number[] {
   const ids: number[] = [];
-  bvh.bvh.traverse((node) => {
-    if (node.object !== undefined) ids.push(node.object);
-    return false;
-  });
-  return ids.sort((a, b) => a - b);
+  for (let id = 0; id < bvh.target.capacity; id++) if (bvh.has(id)) ids.push(id);
+  return ids;
 }
 
 describe('computeBVH', () => {
@@ -82,10 +78,10 @@ describe('computeBVH', () => {
     const bvh = mesh.bvh!;
     expect(bvh).not.toBeNull();
     expect(leafIds(bvh)).toEqual([0, 1, 3]);
-    expect(bvh.nodes[2]).toBeUndefined();
-    expect(bvh.nodes).toHaveLength(mesh.capacity);
+    expect(bvh.has(2)).toBe(false);
+    expect(bvh.has(mesh.capacity)).toBe(false);
+    expect(bvh.getBoxAt(2, new Box3())).toBeNull();
     for (const id of [0, 1, 3]) {
-      expect(bvh.nodes[id]!.object).toBe(id);
       expectBox(leafBox(bvh, id), referenceBox(mesh.geometry, transforms[id]));
     }
   });
@@ -166,15 +162,13 @@ describe('computeBVH', () => {
     const mesh = create();
 
     mesh.computeBVH();
-    expect(mesh.bvh!.bvh.root).toBeNull();
-    expect(mesh.bvh!.nodes.every((node) => node === undefined)).toBe(true);
+    expect(leafIds(mesh.bvh!)).toEqual([]);
 
     populate(mesh);
     mesh.clearInstances();
     mesh.computeBVH();
 
-    expect(mesh.bvh!.bvh.root).toBeNull();
-    expect(mesh.bvh!.nodes.every((node) => node === undefined)).toBe(true);
+    expect(leafIds(mesh.bvh!)).toEqual([]);
   });
 
   it('rebuilds the existing structure and ignores a later configuration', () => {
@@ -237,28 +231,19 @@ describe('disposeBVH', () => {
   });
 });
 
-function contains(outer: ArrayLike<number>, inner: ArrayLike<number>): boolean {
-  return outer[0] <= inner[0] && outer[1] >= inner[1] && outer[2] <= inner[2] && outer[3] >= inner[3] && outer[4] <= inner[4] && outer[5] >= inner[5];
-}
-
 function expectValidTree(mesh: InstancedMesh2): void {
   const bvh = mesh.bvh!;
-  const visit = (node: BVHNode<unknown, number>): void => {
-    if (node.object !== undefined) {
-      expect(bvh.nodes[node.object]).toBe(node);
-      return;
-    }
-    expect(contains(node.box, node.left!.box)).toBe(true);
-    expect(contains(node.box, node.right!.box)).toBe(true);
-    visit(node.left!);
-    visit(node.right!);
-  };
-  const root = bvh.bvh.root as BVHNode<unknown, number> | null;
-  if (root !== null) visit(root);
   const active: number[] = [];
   for (let id = 0; id < mesh._instanceIdEnd; id++) if (mesh.getActiveAt(id)) active.push(id);
   expect(leafIds(bvh)).toEqual(active);
-  for (let id = 0; id < mesh.capacity; id++) expect(bvh.nodes[id] !== undefined).toBe(active.includes(id));
+  for (const id of active) {
+    const found: number[] = [];
+    bvh.intersectBox(bvh.getBoxAt(id, new Box3())!, (other) => {
+      found.push(other);
+      return false;
+    });
+    expect(found).toContain(id);
+  }
 }
 
 function toBox3(box: ArrayLike<number>): Box3 {
@@ -285,8 +270,7 @@ describe('computeBVH validation and geometry', () => {
     mesh.setMatrixAt(0, transforms[1]);
 
     const bvh = mesh.bvh!;
-    expect(bvh.bvh.root).toBeNull();
-    expect(bvh.nodes.every((node) => node === undefined)).toBe(true);
+    expect(leafIds(bvh)).toEqual([]);
     expect(bvh.intersectBox(new Box3(new Vector3(-1e9, -1e9, -1e9), new Vector3(1e9, 1e9, 1e9)), () => true)).toBe(false);
   });
 
@@ -334,23 +318,21 @@ describe('computeBVH validation and geometry', () => {
 });
 
 describe('BVH maintenance', () => {
-  it('keeps nodes sized to capacity across growth and shrink', () => {
+  it('keeps its leaves across growth and shrink of the capacity', () => {
     const mesh = create();
     populate(mesh);
     mesh.computeBVH();
 
     mesh.addInstances(10, (entity, id) => entity.position.set(id, -id, id * 0.5));
     expect(mesh.capacity).toBeGreaterThan(8);
-    expect(mesh.bvh!.nodes).toHaveLength(mesh.capacity);
     expectValidTree(mesh);
 
     mesh.removeInstances(13, 12, 5);
     mesh.resizeCapacity(13);
-    expect(mesh.bvh!.nodes).toHaveLength(13);
+    expect(mesh.capacity).toBe(13);
     expectValidTree(mesh);
 
     mesh.addInstances(3);
-    expect(mesh.bvh!.nodes).toHaveLength(mesh.capacity);
     expectValidTree(mesh);
   });
 
@@ -359,7 +341,7 @@ describe('BVH maintenance', () => {
     populate(mesh);
     mesh.computeBVH();
     mesh.removeInstances(1);
-    expect(mesh.bvh!.nodes[1]).toBeUndefined();
+    expect(mesh.bvh!.has(1)).toBe(false);
 
     mesh.addInstances(1, (entity) => entity.position.set(20, 0, 0));
 
@@ -428,16 +410,12 @@ describe('BVH maintenance', () => {
     expectValidTree(mesh);
   });
 
-  it('keeps a leaf in place inside the margin and relocates it outside', () => {
+  it('follows moves inside and outside the margin', () => {
     const mesh = create();
     populate(mesh);
     mesh.computeBVH({ margin: 1 });
-    const node = mesh.bvh!.nodes[0]!;
-    const parent = node.parent;
 
     mesh.setMatrixAt(0, new Matrix4().copy(transforms[0]).setPosition(1.1, 2, 3));
-    expect(mesh.bvh!.nodes[0]).toBe(node);
-    expect(node.parent).toBe(parent);
     expectBox(leafBox(mesh.bvh!, 0), referenceBox(mesh.geometry, mesh.getMatrixAt(0, new Matrix4()), 1));
 
     mesh.setMatrixAt(0, new Matrix4().makeTranslation(-80, 60, 40));
@@ -509,7 +487,7 @@ describe('BVH queries', () => {
     populate(mesh);
     mesh.computeBVH({ margin: 0.2 });
     const query = new Box3(new Vector3(-7, -3, -2), new Vector3(3, 1, 8));
-    const expected = [0, 1, 2, 3].filter((id) => query.intersectsBox(toBox3(mesh.bvh!.nodes[id]!.box)));
+    const expected = [0, 1, 2, 3].filter((id) => query.intersectsBox(toBox3(leafBox(mesh.bvh!, id))));
     expect(expected).toEqual([0, 1, 3]);
     const found: number[] = [];
 
@@ -533,7 +511,7 @@ describe('BVH queries', () => {
     for (const target of [new Vector3(1, 2, 3), new Vector3(-4, 0.5, 7), new Vector3(0, 0, -6), new Vector3(30, 30, 0)]) {
       const direction = target.clone().sub(origin).normalize();
       const ray = new Ray(origin, direction);
-      const expected = [0, 1, 2, 3].filter((id) => ray.intersectsBox(toBox3(mesh.bvh!.nodes[id]!.box)));
+      const expected = [0, 1, 2, 3].filter((id) => ray.intersectsBox(toBox3(leafBox(mesh.bvh!, id))));
       const found: number[] = [];
       mesh.bvh!.raycast(new Raycaster(origin, direction), (id) => found.push(id));
       expect(found.sort((a, b) => a - b)).toEqual(expected);
@@ -577,19 +555,87 @@ describe('BVH queries', () => {
     const expected = depths.map((_depth, id) => id).filter((id) => frustum.intersectsBox(toBox3(referenceBox(mesh.geometry, mesh.getMatrixAt(id, new Matrix4())))));
     const found: number[] = [];
 
-    mesh.bvh!.frustumCulling(matrix, (node) => found.push(node.object!), coordinateSystem, reversedDepth);
+    mesh.bvh!.frustumCulling(matrix, (id) => found.push(id), coordinateSystem, reversedDepth);
 
     expect(found.sort((a, b) => a - b)).toEqual(expected);
     expect(expected).toEqual([1, 2, 3, 4]);
     mesh.bvh!.accurateCulling = false;
     const conservative: number[] = [];
-    mesh.bvh!.frustumCulling(matrix, (node) => conservative.push(node.object!), coordinateSystem, reversedDepth);
+    mesh.bvh!.frustumCulling(matrix, (id) => conservative.push(id), coordinateSystem, reversedDepth);
     expect(conservative.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 6]);
     mesh.bvh!.accurateCulling = true;
     if (coordinateSystem === WebGPUCoordinateSystem || reversedDepth) {
       const legacy: number[] = [];
-      mesh.bvh!.frustumCulling(matrix, (node) => legacy.push(node.object!));
+      mesh.bvh!.frustumCulling(matrix, (id) => legacy.push(id));
       expect(legacy.sort((a, b) => a - b)).not.toEqual(expected);
     }
+  });
+
+  it('lets query callbacks change the capacity and start other queries', () => {
+    const mesh = create();
+    populate(mesh);
+    mesh.computeBVH();
+    const everything = new Box3(new Vector3(-1e3, -1e3, -1e3), new Vector3(1e3, 1e3, 1e3));
+    const inner: number[][] = [];
+    const outer: number[] = [];
+
+    mesh.bvh!.intersectBox(everything, (id) => {
+      const ids: number[] = [];
+      if (outer.length === 0) mesh.addInstances(20);
+      mesh.bvh!.intersectBox(everything, (other) => {
+        ids.push(other);
+        return false;
+      });
+      inner.push(ids);
+      outer.push(id);
+      return false;
+    });
+
+    expect(outer.sort((a, b) => a - b)).toEqual([0, 1, 2, 3]);
+    expect(inner.map((ids) => ids.length)).toEqual([24, 24, 24, 24]);
+  });
+
+  it('visits the boxes of every depth, which enclose the leaves', () => {
+    const mesh = create(new BoxGeometry(1, 1, 1));
+    mesh.addInstances(300, (entity, id) => entity.position.set(id % 10, Math.floor(id / 10) % 10, Math.floor(id / 100)));
+    mesh.computeBVH();
+    mesh.removeInstances(0, 299);
+    mesh.addInstances(1, (entity) => entity.position.set(50, 0, 0));
+    const boxesAt = (depth: number): Box3[] => {
+      const boxes: Box3[] = [];
+      mesh.bvh!.visitBoxes(depth, (box) => boxes.push(box.clone()));
+      return boxes;
+    };
+    const active = leafIds(mesh.bvh!);
+
+    expect([0, 1, 2, 3, 4].map((depth) => boxesAt(depth).length)).toEqual([2, 6, 39, 299, 299]);
+    for (let depth = 0; depth < 4; depth++) {
+      const boxes = boxesAt(depth);
+      for (const id of active) expect(boxes.some((box) => box.containsBox(mesh.bvh!.getBoxAt(id, new Box3())!))).toBe(true);
+    }
+  });
+});
+
+describe('BVH assignment', () => {
+  it('reads the capacity and the visibility that changed while the BVH was not assigned', () => {
+    const mesh = create();
+    populate(mesh);
+    mesh.computeBVH();
+    const bvh = mesh.bvh!;
+    mesh.setVisibilityAt(3, false);
+    mesh.bvh = null;
+    mesh.setVisibilityAt(1, false);
+    mesh.setVisibilityAt(3, true);
+    mesh.resizeCapacity(40);
+    mesh.bvh = bvh;
+    const selected = new Uint32Array(mesh.capacity);
+    const everything = new Matrix4().makeScale(1e-3, 1e-3, 1e-3);
+
+    const count = bvh.select(everything, WebGLCoordinateSystem, false, selected);
+
+    expect(Array.from(selected.subarray(0, count)).sort()).toEqual([0, 2, 3]);
+    expect(leafIds(bvh)).toEqual([0, 1, 2, 3]);
+    mesh.addInstances(30);
+    expect(leafIds(bvh)).toHaveLength(34);
   });
 });

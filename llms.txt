@@ -99,7 +99,7 @@ mesh.autoUpdateBVH = true;   // set matrix writes move instances in the BVH
 mesh.bvh;                    // InstancedBVH | null
 ```
 
-Good for mostly static, scattered instances. `margin > 0` makes moving instances cheaper to update and queries slightly slower. Changing the geometry disposes the BVH.
+Good for mostly static, scattered instances. Changes are applied by the next selection or query. `margin > 0` makes small moves cheaper and queries slightly slower. `bvh.has(id)` and `bvh.getBoxAt(id, box)` read the leaves; `bvh.frustumCulling`, `raycast` and `intersectBox` report IDs. Changing the geometry disposes the BVH.
 
 ## Sorting
 
@@ -244,7 +244,7 @@ The clone owns an independent copy of every instance and its data (matrices, col
 
 ## Docs
 
-- [README](https://github.com/agargaro/instanced-mesh/blob/webgpu/README.md): overview and installation (npm and CDN import map; `bvh.js` is a runtime dependency).
+- [README](https://github.com/agargaro/instanced-mesh/blob/webgpu/README.md): overview and installation (npm and CDN import map).
 - [Architecture](https://github.com/agargaro/instanced-mesh/blob/webgpu/docs/ARCHITECTURE.md): renderer integration, storage and synchronization contracts.
 - [Feature specifications](https://github.com/agargaro/instanced-mesh/blob/webgpu/docs/FEATURES.md): per-feature contracts in `docs/features/`.
 - [Examples](https://agargaro.github.io/instanced-mesh/examples/): one live example per feature, each linking its source in [examples/](https://github.com/agargaro/instanced-mesh/tree/webgpu/examples).

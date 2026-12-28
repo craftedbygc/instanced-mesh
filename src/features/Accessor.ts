@@ -11,6 +11,7 @@ declare module '../core/InstancedMesh2.js' {
     setMatrixAt(id: number, matrix: Matrix4): void;
     /** @internal Marks the stored matrix of an instance changed and moves its BVH leaf when `autoUpdateBVH` is set. */
     markMatrixChangedAt(id: number): void;
+    /** @internal Marks the visibility or the occupancy of an ID changed. */ markAvailabilityChangedAt(id: number): void;
     getMatrixAt(id: number, matrix: Matrix4): Matrix4;
     /** Decomposes the committed local matrix of an instance into the position, quaternion and scale of `target`. */
     copyTransformTo(id: number, target: Object3D): void;
@@ -55,13 +56,33 @@ InstancedMesh2.prototype.setMatrixAt = function (this: InstancedMesh2, id, matri
 };
 
 InstancedMesh2.prototype.markMatrixChangedAt = function (this: InstancedMesh2, id) {
+  const spheres = this._spheres;
   const bvh = this._bvh;
   const movesLeaf = bvh !== null && this.autoUpdateBVH;
 
   this._matrixBuffer.markDirty(id);
 
+  if (spheres !== null) {
+    spheres.mark(id);
+  }
+
   if (movesLeaf) {
     bvh.move(id);
+  }
+};
+
+InstancedMesh2.prototype.markAvailabilityChangedAt = function (this: InstancedMesh2, id) {
+  const spheres = this._spheres;
+  const bvh = this._bvh;
+
+  this._selectionVersion++;
+
+  if (spheres !== null) {
+    spheres.mark(id);
+  }
+
+  if (bvh !== null) {
+    bvh.setVisibleAt(id, this._availabilityArray[id * 2]);
   }
 };
 
@@ -146,7 +167,7 @@ InstancedMesh2.prototype.getOpacityAt = function (this: InstancedMesh2, id) {
 InstancedMesh2.prototype.setVisibilityAt = function (this: InstancedMesh2, id, visible) {
   const owner = this._instanceOwner;
   owner._availabilityArray[id * 2] = visible;
-  owner._selectionVersion++;
+  owner.markAvailabilityChangedAt(id);
 };
 
 InstancedMesh2.prototype.getVisibilityAt = function (this: InstancedMesh2, id) {
@@ -155,7 +176,7 @@ InstancedMesh2.prototype.getVisibilityAt = function (this: InstancedMesh2, id) {
 
 InstancedMesh2.prototype.setActiveAt = function (this: InstancedMesh2, id, active) {
   this._availabilityArray[id * 2 + 1] = active;
-  this._selectionVersion++;
+  this.markAvailabilityChangedAt(id);
 };
 
 InstancedMesh2.prototype.getActiveAt = function (this: InstancedMesh2, id) {
@@ -167,7 +188,7 @@ InstancedMesh2.prototype.setActiveAndVisibilityAt = function (this: InstancedMes
   const offset = id * 2;
   array[offset] = value;
   array[offset + 1] = value;
-  this._selectionVersion++;
+  this.markAvailabilityChangedAt(id);
 };
 
 InstancedMesh2.prototype.getActiveAndVisibilityAt = function (this: InstancedMesh2, id) {

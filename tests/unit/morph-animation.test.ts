@@ -583,10 +583,9 @@ describe('morph baked bounds', () => {
   });
 
   function leafOf(mesh: InstancedMesh2, id = 0): Box3 {
-    const node = (mesh.bvh as NonNullable<InstancedMesh2['bvh']>).nodes[id];
-    if (node === undefined) throw new Error(`Missing leaf of ${String(id)}`);
-    const box = node.box as Float32Array;
-    return new Box3(new Vector3(box[0], box[2], box[4]), new Vector3(box[1], box[3], box[5]));
+    const box = (mesh.bvh as NonNullable<InstancedMesh2['bvh']>).getBoxAt(id, new Box3());
+    if (box === null) throw new Error(`Missing leaf of ${String(id)}`);
+    return box;
   }
 
   it.each([false, true])('culls and raycasts an off-center bake without rebuilding the BVH or warning again (sphere=%s)', (getBBoxFromBSphere) => {
@@ -733,7 +732,7 @@ describe('morph baked bounds', () => {
     library.addClip(reachClip(), 4);
     const bvh = mesh.bvh as NonNullable<InstancedMesh2['bvh']>;
     const rebuild = vi.spyOn(bvh, 'create');
-    const culling = vi.spyOn(bvh, 'frustumCullingLOD');
+    const culling = vi.spyOn(bvh, 'selectLevels');
     mesh.performFrustumCulling(camera, cameraLOD);
     expect(drawn()).toBe(2);
     expect(culling).toHaveBeenCalledOnce();

@@ -34,7 +34,8 @@ const count = Number(process.env['ENTITY_BENCH_COUNT'] ?? 10000);
 assert(Number.isSafeInteger(count) && count > 0);
 const owner = ownInstances(Object.assign(Object.create(InstancedMesh2.prototype) as InstancedMesh2, {
   _matrixBuffer: createAllocatedBuffer(matrixItemSize, count),
-  bvh: null,
+  _spheres: null,
+  _bvh: null,
   autoUpdateBVH: false,
   boundingBox: null,
   boundingSphere: null
@@ -127,6 +128,7 @@ function resetBVH(config: { margin?: number; getBBoxFromBSphere?: boolean }): vo
   bvhMesh.computeBVH(config);
 }
 const bvhReference = new Box3();
+const bvhLeaf = new Box3();
 const bvhMatrix = new Matrix4();
 function validateBVH(): void {
   const bvh = bvhMesh.bvh;
@@ -134,13 +136,12 @@ function validateBVH(): void {
   const geometryBox = bvhMesh.geometry.boundingBox;
   assert(geometryBox !== null);
   for (let id = 0; id < count; id++) {
-    const leaf: ArrayLike<number> | undefined = bvh.nodes[id]?.box;
-    assert(leaf !== undefined, 'Missing BVH leaf');
+    const leaf: Box3 | null = bvh.getBoxAt(id, bvhLeaf);
+    assert(leaf !== null, 'Missing BVH leaf');
     bvhReference.copy(geometryBox).applyMatrix4(bvhMesh.getMatrixAt(id, bvhMatrix));
     const min = bvhReference.min, max = bvhReference.max;
     const tolerance = 1e-4 * Math.max(1, Math.abs(min.x), Math.abs(min.y), Math.abs(min.z), Math.abs(max.x), Math.abs(max.y), Math.abs(max.z));
-    assert(leaf[0] <= min.x + tolerance && leaf[1] >= max.x - tolerance && leaf[2] <= min.y + tolerance && leaf[3] >= max.y - tolerance
-      && leaf[4] <= min.z + tolerance && leaf[5] >= max.z - tolerance, 'BVH leaf does not contain the transformed geometry');
+    assert(leaf.expandByScalar(tolerance).containsBox(bvhReference), 'BVH leaf does not contain the transformed geometry');
   }
 }
 for (const sphere of [false, true]) {

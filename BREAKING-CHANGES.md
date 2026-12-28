@@ -52,6 +52,7 @@ prepareInstancedRenderer(renderer); // WebGLRenderer or WebGPURenderer
 - `perObjectFrustumCulled` as a public property (it is private).
 - `instanceIndex`, `availabilityArray` and the other internal buffers/attributes: `GLInstancedBufferAttribute`, `SquareDataTexture`, `PropertiesOverride`, `InstancedRenderList`.
 - `InstancedMesh2.copyBase`.
+- `bvh.bvh` and `bvh.nodes`, and with them the `bvh.js` dependency: use `bvh.has(id)`, `bvh.getBoxAt(id, box)` and, to draw the tree, `bvh.visitBoxes(depth, callback)`.
 - `InstancedEntity.setMatrixIdentity`.
 - The exported GLSL chunks and `ShaderChunk` patching (`instanced_pars_vertex`, `instanced_vertex`, `instanced_color_*`, `instanced_skinning_pars_vertex`). Custom `ShaderMaterial` instancing is not supported yet.
 
@@ -64,6 +65,7 @@ prepareInstancedRenderer(renderer); // WebGLRenderer or WebGPURenderer
 - **Colors and opacity** share one RGBA buffer. The alpha is applied whenever the buffer exists. New and reused ids start white with opacity 1. `getColorAt` without a color buffer returns white.
 - **Per-instance uniforms** are declared with `initUniformsPerInstance(schema)` and accessed through locations, not names: `initUniformsPerInstance` returns one location per uniform (`const { metalness } = mesh.initUniformsPerInstance(...)`), typed by the schema; pass them to `setUniformAt(id, location, value)`/`getUniformAt(id, location, target?)` or `entity.setUniform(location, value)`/`getUniform(location, target?)`. A name passed from JavaScript is not detected: a number write or a read without target throws a `TypeError`, a vector or matrix write is lost. In node materials use `instancedUniform(name, type)`.
 - **`createInstancedMesh2From`** keeps its name but shares the source geometry. Custom `InstancedBufferAttribute`s on the source throw.
+- **BVH.** Changes of instances are recorded and applied by the next selection or query. The callback of `bvh.frustumCulling` receives an ID instead of a node, and `raycast` and `intersectBox` collect their results before the first callback.
 - **Draw indirection.** Culling, sorting and LOD reorder ids; instance data is never moved.
 - **`clone()` and `copy()`** copy every instance and its data, free IDs, the draw selection and the LOD levels, which 0.3.x did not (it copied the data textures only). They no longer copy the BVH (call `computeBVH()`), entity `userData` or properties added to entities, and reject LOD levels and, for `copy`, a target created with other construction options.
 - **`dispose()`** also frees the draw indices and the resources of LOD levels, and on a LOD level only that level's own. A disposed mesh can be drawn again: its resources are recreated. Geometries and materials of LOD levels are no longer disposed when levels are removed.

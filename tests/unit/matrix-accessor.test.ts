@@ -85,7 +85,7 @@ describe('matrix reads used by selection', () => {
 
   it('stores three affine rows per ID, ignores the fourth row and reads back the affine part', () => {
     const mesh = owner([new Matrix4(), new Matrix4(), new Matrix4()]);
-    Object.assign(mesh, { instances: null, bvh: null });
+    Object.assign(mesh, { instances: null, _spheres: null, _bvh: null });
     const affine = transforms[1].clone();
     const projective = affine.clone();
     projective.elements[3] = 0.25;
@@ -105,7 +105,7 @@ describe('matrix reads used by selection', () => {
   it('moves the instance in an automatically updated BVH after a matrix write', () => {
     const mesh = owner([new Matrix4(), new Matrix4()]);
     const move = vi.fn();
-    Object.assign(mesh, { instances: null, bvh: { move }, autoUpdateBVH: true });
+    Object.assign(mesh, { instances: null, _spheres: null, _bvh: { move }, autoUpdateBVH: true });
     mesh.setMatrixAt(1, new Matrix4().makeTranslation(1, 2, 3));
     expect(move).toHaveBeenCalledExactlyOnceWith(1);
     mesh.autoUpdateBVH = false;

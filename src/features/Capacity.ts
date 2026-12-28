@@ -91,8 +91,10 @@ InstancedMesh2.prototype.resizeCapacity = function (this: InstancedMesh2, capaci
 
   const bvh = this._bvh;
   if (bvh !== null) {
-    bvh.resizeNodes(capacity);
+    bvh.resize(capacity);
   }
+
+  this._spheres = null;
 
   this._capacity = capacity;
 

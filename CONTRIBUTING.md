@@ -106,7 +106,7 @@ import { InstancedMesh2 } from '@three.ez/instanced-mesh';
 
 TypeScript resolves the declarations automatically. The JavaScript source map embeds the original sources, so debuggers show the TypeScript. three.js and all its subpaths stay external so the application and library share the same dependency. No minified, CommonJS or global-script build is generated.
 
-The package browser check loads the archive through the CDN import map of the packed README, serving every URL from the local copy of its package through request interception, without a remote CDN. It fails when an import of the build has no entry in that map or when the map names versions other than the packed library and the installed `three` and `bvh.js`: update the README import map with each version bump.
+The package browser check loads the archive through the CDN import map of the packed README, serving every URL from the local copy of its package through request interception, without a remote CDN. It fails when an import of the build has no entry in that map or when the map names versions other than the packed library and the installed `three`: update the README import map with each version bump.
 
 ## Preparing a release
 

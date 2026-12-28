@@ -49,6 +49,7 @@ InstancedMesh2.prototype.prepareCopy = function (this: InstancedMesh2, source) {
 
   this.releaseLODLevels();
   this.bvh = null;
+  this._spheres = null;
   this.clearInstances();
   releaseBuffers(this);
   releaseSkin(this);

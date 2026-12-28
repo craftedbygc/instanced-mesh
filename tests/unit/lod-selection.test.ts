@@ -1137,7 +1137,7 @@ describe('LOD levels proven by the BVH', () => {
       for (let id = 0; id < 600; id += 9) mesh.setVisibilityAt(id, false);
     };
     const [proven, exact] = twins(setup, config, parent);
-    const spy = vi.spyOn(bvhOf(proven), 'frustumCullingLOD');
+    const spy = vi.spyOn(bvhOf(proven), 'selectLevels');
     const shadowCamera = orthographic(0.05, new Vector3(1e4, -3e3 + 30, 5e3 + 10));
 
     for (let step = 0; step < 24; step++) {
@@ -1165,10 +1165,10 @@ describe('LOD levels proven by the BVH', () => {
       mesh.computeBVH();
       parent.updateMatrixWorld(true);
       const bvh = bvhOf(mesh);
-      const spy = vi.spyOn(bvh, 'frustumCullingLOD');
+      const spy = vi.spyOn(bvh, 'selectLevels');
       const camera = perspective(new Vector3());
       mesh.performFrustumCulling(camera);
-      expect(spy.mock.results.every((result) => result.value === false)).toBe(true);
+      expect(spy.mock.results.every((result) => result.value === -1)).toBe(true);
       expect(spy.mock.calls.length).toBe(hysteresis > 0 ? 0 : 1);
       expectReference(mesh, camera, camera, false, true);
     }
@@ -1183,9 +1183,9 @@ describe('LOD levels proven by the BVH', () => {
     mesh.addLOD(box(0.006), track(new MeshBasicMaterial()), 3);
     mesh.computeBVH();
     mesh.updateMatrixWorld(true);
-    expect(bvhOf(mesh).nodes[0]?.box[1]).toBeGreaterThanOrEqual(100000.003);
+    expect(bvhOf(mesh).getBoxAt(0, new Box3())?.max.x).toBeGreaterThanOrEqual(100000.003);
     const camera = perspective(new Vector3(100000.003 - 3 - 1e-6, 0, 0), new Vector3(100001, 0, 0));
-    const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
+    const spy = vi.spyOn(bvhOf(mesh), 'selectLevels');
     mesh.performFrustumCulling(camera);
     expect(spy).toHaveBeenCalledOnce();
     expect(levelOf(mesh, 0)).toBe(1);
@@ -1200,7 +1200,7 @@ describe('LOD levels proven by the BVH', () => {
     mesh.addLOD(box(1), track(new MeshBasicMaterial()), 40);
     mesh.computeBVH();
     mesh.updateMatrixWorld(true);
-    const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
+    const spy = vi.spyOn(bvhOf(mesh), 'selectLevels');
     const camera = perspective(new Vector3(0, 0, 10), new Vector3(0, 0, -30));
     mesh.performFrustumCulling(camera);
     expect(spy).not.toHaveBeenCalled();
@@ -1231,7 +1231,7 @@ describe('LOD levels proven by the BVH', () => {
     place(mesh, 1, 0, 0, -1);
     bvhOf(mesh).move(0);
     bvhOf(mesh).move(1);
-    const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
+    const spy = vi.spyOn(bvhOf(mesh), 'selectLevels');
     const camera = perspective(new Vector3());
     mesh.performFrustumCulling(camera);
     expect(spy).toHaveBeenCalledOnce();
@@ -1240,19 +1240,19 @@ describe('LOD levels proven by the BVH', () => {
     expectReference(mesh, camera, camera, false, true);
   });
 
-  it('proves the level of a stale leaf without automatic updates: keeping leaves around their instances is up to the user', () => {
-    const mesh = create(box(0.2));
-    mesh.addInstances(1);
-    place(mesh, 0, 0, 0, -1);
+  it('proves the levels of stale leaves without automatic updates: keeping leaves around their instances is up to the user', () => {
+    const mesh = create(box(0.2), { capacity: 100 });
+    mesh.addInstances(100);
+    for (let id = 0; id < 100; id++) place(mesh, id, 0, 0, -1);
     mesh.addLOD(box(0.2), track(new MeshBasicMaterial()), 3);
     mesh.computeBVH();
     mesh.updateMatrixWorld(true);
     mesh.autoUpdateBVH = false;
-    place(mesh, 0, 0, 0, -5);
-    const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
+    for (let id = 0; id < 100; id++) place(mesh, id, 0, 0, -5);
+    const spy = vi.spyOn(bvhOf(mesh), 'selectLevels');
     mesh.performFrustumCulling(perspective(new Vector3()));
     expect(spy).toHaveBeenCalledOnce();
-    expect(levelOf(mesh, 0)).toBe(0);
+    expect(drawn(mesh).map((ids) => ids.length)).toEqual([100, 0]);
   });
 
   it('passes proven and per-instance levels to onFrustumEnter and lets it reject IDs', () => {
@@ -1278,6 +1278,25 @@ describe('LOD levels proven by the BVH', () => {
       [2, camera, camera, 1], [3, camera, camera, 1], [4, camera, camera, 2], [5, camera, camera, 2], [6, camera, camera, 1]
     ]);
     expect(drawn(mesh)).toEqual([[], [3], [4, 5]]);
+  });
+
+  it('lets onFrustumEnter reject IDs whose level the BVH proves', () => {
+    const mesh = create(box(0.2), { capacity: 200 });
+    mesh.addInstances(200);
+    for (let id = 0; id < 200; id++) place(mesh, id, 0, 0, id < 100 ? -2 : -20);
+    mesh.addLOD(box(0.2), track(new MeshBasicMaterial()), 10);
+    mesh.computeBVH();
+    mesh.updateMatrixWorld(true);
+    const levels = new Map<number, number | undefined>();
+    mesh.onFrustumEnter = (id, _camera, _cameraLOD, level): boolean => {
+      levels.set(id, level);
+      return id % 2 === 0;
+    };
+    mesh.performFrustumCulling(perspective(new Vector3()));
+    expect(levels.size).toBe(200);
+    for (const [id, level] of levels) expect(level).toBe(id < 100 ? 0 : 1);
+    expect(drawn(mesh).map((ids) => ids.length)).toEqual([50, 50]);
+    expect(drawn(mesh).flat().every((id) => id % 2 === 0)).toBe(true);
   });
 
   it('selects another mesh from onFrustumEnter during a proven selection', () => {
@@ -1314,7 +1333,7 @@ describe('LOD levels proven by the BVH', () => {
     mesh.computeBVH();
     bvhOf(mesh).clear();
     mesh.updateMatrixWorld(true);
-    const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
+    const spy = vi.spyOn(bvhOf(mesh), 'selectLevels');
     mesh.performFrustumCulling(perspective(new Vector3()));
     expect(spy).toHaveBeenCalledOnce();
     expect(drawn(mesh)).toEqual([[], []]);
@@ -1330,7 +1349,7 @@ describe('LOD levels proven by the BVH', () => {
       mesh.addInstances(1, (instance) => instance.position.set((next() - 0.5) * 40, (next() - 0.5) * 40, -next() * 60));
     }
     mesh.updateMatrixWorld(true);
-    const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
+    const spy = vi.spyOn(bvhOf(mesh), 'selectLevels');
     for (const z of [10, 0, -20]) {
       const camera = perspective(new Vector3(0, 0, z), new Vector3(0, 0, z - 40));
       mesh.performFrustumCulling(camera);

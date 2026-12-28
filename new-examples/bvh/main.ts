@@ -15,7 +15,8 @@ const margins = { '0 m': 0, '1 m': 1, '3 m': 3 };
 /** Fraction of the rocks in orbit; the others stay where they are. */
 const movingShares = { None: 0, '1%': 0.01, '10%': 0.1, All: 1 };
 const colors = PALETTE.map((hex) => new Color(hex));
-const maxLevel = 12;
+/** Eight times as many boxes per level. */
+const maxLevel = 4;
 
 runExample((context) => {
   const { gui, addMetric } = context;
@@ -28,7 +29,7 @@ runExample((context) => {
   let heights = new Float32Array(0);
   let angles = new Float32Array(0);
   let speeds = new Float32Array(0);
-  const settings = { bvh: true, margin: 1, moving: 0.01, showBVH: true, level: 9, rocks: 100_000 };
+  const settings = { bvh: true, margin: 1, moving: 0.01, showBVH: true, level: 3, rocks: 100_000 };
 
   // #region InstancedMesh2
   const material = new MeshLambertMaterial({ flatShading: true });
@@ -83,14 +84,14 @@ runExample((context) => {
   fill(settings.rocks);
 
   // The mesh is not transformed: its local space is the scene's.
-  const boxes = new BVHBoxes(maxLevel);
+  const boxes = new BVHBoxes(8 ** maxLevel);
   scene.add(boxes);
 
   hint(gui.add(settings, 'bvh').name('BVH'), 'Culling visits only the branches in view; every move also updates the leaf of the rock. Off: culling tests every rock.').onChange(setBVH);
-  hint(gui.add(settings, 'margin', margins).name('Margin'), 'Leaves larger than their rock: small moves stay inside and skip relocation, at the cost of looser boxes.').onChange(setBVH);
-  hint(gui.add(settings, 'moving', movingShares).name('Moving'), 'Share of rocks in orbit. A BVH pays off when few things move: each move costs a leaf update, and a relocation when the rock leaves its box.');
+  hint(gui.add(settings, 'margin', margins).name('Margin'), 'Leaves larger than their rock: small moves leave the boxes above them unchanged, at the cost of looser boxes.').onChange(setBVH);
+  hint(gui.add(settings, 'moving', movingShares).name('Moving'), 'Share of rocks in orbit. A BVH pays off when few things move: each move costs a leaf update, and updates of the boxes above it when the rock leaves them.');
   hint(gui.add(settings, 'showBVH').name('Show BVH'), 'Draws the boxes of one level of the tree; the boxes follow the rocks that move.');
-  hint(gui.add(settings, 'level', 0, maxLevel, 1).name('BVH level'), 'Level 0 is the root box around the whole ring; each level splits every box in two.');
+  hint(gui.add(settings, 'level', 0, maxLevel, 1).name('BVH level'), 'Level 0 is the root box around the whole ring; each level splits every box into up to eight.');
   hint(gui.add(settings, 'rocks', counts).name('Rocks'), 'More rocks make linear culling slower; with the BVH it barely changes.').onChange(fill);
 
   const updateTimer = context.addTimer('Update (CPU)');

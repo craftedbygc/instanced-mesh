@@ -1,6 +1,6 @@
 import { InstancedEntity, InstancedMesh2, prepareInstancedRenderer, uninstallInstancedRenderer } from '@three.ez/instanced-mesh';
 import type { BVHParams, InstanceDataBuffer, InstancedBVH, LODInfo, LODLevel, LODRenderList } from '@three.ez/instanced-mesh';
-import { BoxGeometry, Color, Matrix4, Mesh, MeshBasicMaterial } from 'three';
+import { Box3, BoxGeometry, Color, Matrix4, Mesh, MeshBasicMaterial } from 'three';
 import type { WebGLRenderer } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 
@@ -20,6 +20,9 @@ if (bvh !== null) {
   bvh.margin = 1;
   // @ts-expect-error The bounds the leaves are built from are internal.
   bvh.geoBoundingBox;
+  const box: Box3 | null = bvh.has(0) ? bvh.getBoxAt(0, new Box3()) : null;
+  bvh.visitBoxes(1, (nodeBox) => box?.union(nodeBox));
+  bvh.frustumCulling(new Matrix4(), (id) => mesh.getVisibilityAt(id));
 }
 mesh.bvh = bvh;
 mesh.disposeBVH();

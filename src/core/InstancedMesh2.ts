@@ -17,6 +17,7 @@ import type { MorphAnimationBake } from './MorphAnimationBake.js';
 import type { MorphBounds } from './MorphBounds.js';
 import type { SkeletalAnimationBake } from './SkeletalAnimationBake.js';
 import type { SkinBounds } from './SkinBounds.js';
+import type { SphereIndex } from './SphereIndex.js';
 
 /** A bake whose clips instances play on the GPU. */
 export type AnimationBake = SkeletalAnimationBake | MorphAnimationBake;
@@ -82,6 +83,7 @@ export class InstancedMesh2<
   /** @internal Packing of the per-instance uniforms, shared with LOD levels. */ public _uniformLayout: InstanceUniformLayout | null = null;
   public instances: InstancedEntity[] | null = null;
   /** @internal */ public _bvh: InstancedBVH | null = null;
+  /** @internal Culling spheres of the instances, created by the first linear selection. */ public _spheres: SphereIndex | null = null;
   protected _availabilityArray: boolean[];
   protected readonly _freeIds: number[] = [];
   /** @internal */ public readonly _tempInstance: InstancedEntity;
@@ -118,6 +120,10 @@ export class InstancedMesh2<
   public get bvh(): InstancedBVH | null { return this._bvh; }
   public set bvh(value: InstancedBVH | null) {
     this._bvh = value;
+    if (value !== null) {
+      value.synchronize();
+    }
+
     this._selectionVersion++;
   }
 

@@ -25,6 +25,8 @@ function fixture(count: number, box = new Box3(new Vector3(-3, 2, -7), new Vecto
     instances: null,
     boundingBox: null,
     boundingSphere: null,
+    _spheres: null,
+    _bvh: null,
     matrixWorld: new Matrix4()
   }));
 }

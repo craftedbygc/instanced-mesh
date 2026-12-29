@@ -74,9 +74,15 @@ export abstract class InstancedMesh2AdapterBase implements InstancedMesh2Adapter
   }
 
   public prepareDraw(transparent = false): void {
+    this.mesh._matrixBuffer.prepare();
+    this.prepareInputs(transparent);
+  }
+
+  /** Prepares everything a draw reads except the matrices. */
+  protected prepareInputs(transparent: boolean): void {
     const mesh = this.mesh;
     const buffer = mesh._indexBuffer;
-    mesh._matrixBuffer.prepare();
+
     buffer.prepare(mesh.count, mesh._sortedIndexVersion === buffer.version ? transparent : buffer.reversed);
     mesh._colorBuffer?.prepare();
     mesh._boneBuffer?.prepare();

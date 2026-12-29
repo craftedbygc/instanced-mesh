@@ -31,6 +31,10 @@ it('preserves previous-frame instance matrices across WebGPU passes', async () =
   expect(await instanceHistoryProbe('webgpu')).toBe(true);
 });
 
+it('keeps the motion of an instance when compileAsync runs before the next frame on WebGPU', async () => {
+  expect(await instanceHistoryProbe('webgpu', true)).toBe(true);
+});
+
 it('draws active and visible instances using only the public lifecycle API on WebGPU', async () => {
   await instanceDrawProbe();
 });

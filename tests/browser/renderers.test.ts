@@ -46,6 +46,10 @@ it('preserves previous-frame instance matrices across fallback passes', async ()
   expect(await instanceHistoryProbe('fallback')).toBe(true);
 });
 
+it('keeps the motion of an instance when compileAsync runs before the next frame on the WebGL fallback', async () => {
+  expect(await instanceHistoryProbe('fallback', true)).toBe(true);
+});
+
 it.each(['first', 'second', 'after'] as const)('draws the main and shadow selections with a nested shadow pass on the WebGL fallback (%s)', async (order) => {
   const result = await shadowSelectionProbe(order, true);
   expect(result).toMatchObject({ backend: 'fallback', frames: [

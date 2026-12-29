@@ -7,7 +7,8 @@ function shaderError(): never {
   throw new Error('Instance history shader compilation failed');
 }
 
-export async function instanceHistoryProbe(backend: 'webgpu' | 'fallback'): Promise<boolean> {
+/** With `compileBetweenFrames`, `compileAsync` runs after the instance moves and before the frame that draws the move. */
+export async function instanceHistoryProbe(backend: 'webgpu' | 'fallback', compileBetweenFrames = false): Promise<boolean> {
   const renderer = new WebGPURenderer({ forceWebGL: backend === 'fallback', antialias: false });
   renderer.debug.onShaderError = shaderError;
   const geometry = new PlaneGeometry(0.5, 0.5);
@@ -38,17 +39,20 @@ export async function instanceHistoryProbe(backend: 'webgpu' | 'fallback'): Prom
     const frame = (Reflect.get(renderer, '_nodes') as { nodeFrame: { frameId: number } }).nodeFrame;
     frame.frameId = 100;
     renderer.render(scene, camera);
+    // The first render starts the three.js animation loop, which advances the frame before drawing.
+    const nextFrameId = frame.frameId + 1;
     mesh.setMatrixAt(0, matrix.identity());
-    frame.frameId = 101;
+    if (compileBetweenFrames) await renderer.compileAsync(scene, camera);
+    frame.frameId = nextFrameId;
     renderer.render(scene, camera);
     const first = await renderer.readRenderTargetPixelsAsync(target, 16, 16, 1, 1, 1) as Float32Array;
-    frame.frameId = 101;
+    frame.frameId = nextFrameId;
     renderer.render(scene, camera.clone());
     const second = await renderer.readRenderTargetPixelsAsync(target, 16, 16, 1, 1, 1) as Float32Array;
-    frame.frameId = 102;
+    frame.frameId = nextFrameId + 1;
     renderer.render(scene, camera);
     const next = await renderer.readRenderTargetPixelsAsync(target, 16, 16, 1, 1, 1) as Float32Array;
-    console.info(`Instance history probe: ${backend}`, first[0], second[0], next[0]);
+    console.info(`Instance history probe: ${backend}${compileBetweenFrames ? ', compiled between frames' : ''}`, first[0], second[0], next[0]);
     return Math.abs(first[0] - 0.4) < 0.0001 && Math.abs(second[0] - first[0]) < 0.0001 && Math.abs(next[0]) < 0.0001;
   } finally {
     mesh?._adapter.dispose();

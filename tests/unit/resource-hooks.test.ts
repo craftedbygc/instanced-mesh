@@ -188,18 +188,34 @@ it.each([WebGLInstancedMesh2Adapter, NodeInstancedMesh2Adapter])('separates sele
   expect(mesh.performFrustumCulling).toHaveBeenCalledOnce();
 });
 
-it('selects and prepares node buffers during compilation without advancing history', () => {
-  const adapter = { prepareSelection: vi.fn(), prepareDraw: vi.fn(), prepareHistory: vi.fn() };
+it.each([{ _precompilationState: {} }, { _precompilationState: null, _dryRun: { item: null } }])('selects and prepares node buffers during compilation without advancing history', (renderer) => {
+  const adapter = { prepareSelection: vi.fn(), prepareDraw: vi.fn(), prepareCompilation: vi.fn(), prepareHistory: vi.fn() };
   const camera = new Camera();
-  const frame = { object: { _adapter: adapter }, camera, material: null, renderer: { _precompilationState: {} }, frameId: 7, renderId: 3 } as unknown as NodeFrame;
+  const frame = { object: { _adapter: adapter }, camera, material: null, renderer, frameId: 7, renderId: 3 } as unknown as NodeFrame;
   updateInstance(frame);
   expect(adapter.prepareSelection).toHaveBeenCalledExactlyOnceWith(camera, 3, camera, false);
-  expect(adapter.prepareDraw).toHaveBeenCalledExactlyOnceWith(false);
+  expect(adapter.prepareCompilation).toHaveBeenCalledExactlyOnceWith(false);
+  expect(adapter.prepareDraw).not.toHaveBeenCalled();
   expect(adapter.prepareHistory).not.toHaveBeenCalled();
   frame.renderer = { _precompilationState: null } as unknown as NodeFrame['renderer'];
   updateInstance(frame);
   expect(adapter.prepareHistory).toHaveBeenCalledExactlyOnceWith(7);
-  expect(adapter.prepareHistory.mock.invocationCallOrder[0]).toBeLessThan(adapter.prepareDraw.mock.invocationCallOrder[1]);
+  expect(adapter.prepareHistory.mock.invocationCallOrder[0]).toBeLessThan(adapter.prepareDraw.mock.invocationCallOrder[0]);
+});
+
+it('measures the LOD of prepared shadow draws from the camera of the draw that rendered the shadow map', () => {
+  const camera = new Camera();
+  const shadowCamera = new Camera();
+  const select = (overrideMaterial: object | null, parent: object | null) => {
+    const adapter = { prepareSelection: vi.fn(), prepareCompilation: vi.fn() };
+    const item = { camera: shadowCamera, pass: { overrideMaterial, parent } };
+    updateInstance({ object: { _adapter: adapter }, camera: shadowCamera, material: null, renderer: { _precompilationState: null, _dryRun: { item } }, frameId: 7, renderId: 3 } as unknown as NodeFrame);
+    return adapter.prepareSelection.mock.calls[0][2] as Camera;
+  };
+  expect(select({ isShadowPassMaterial: true }, { camera })).toBe(camera);
+  expect(select({ isShadowPassMaterial: true }, null)).toBe(shadowCamera);
+  expect(select({}, { camera })).toBe(shadowCamera);
+  expect(select(null, { camera })).toBe(shadowCamera);
 });
 
 it('disposes node render objects without the mesh dispose event when shader inputs change, and ignores it on classic WebGL', () => {

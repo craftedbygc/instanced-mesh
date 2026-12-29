@@ -55,6 +55,11 @@ export class InstanceMatrixHistory implements InstanceUploadObserver {
     source.uploadObserver = this;
   }
 
+  /** Whether a frame has been drawn with this history. */
+  public get hasStarted(): boolean {
+    return this._frameId !== -1;
+  }
+
   /** Starts a new identity for a reused or new ID: its previous matrix follows the current one until its first draw. */
   public reset(id: number): void {
     this.syncLayout();

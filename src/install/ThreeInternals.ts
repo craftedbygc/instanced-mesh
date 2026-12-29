@@ -1,4 +1,4 @@
-import type { BufferAttribute, DataTexture, Material, Object3D } from 'three';
+import type { BufferAttribute, Camera, DataTexture, Material, Object3D } from 'three';
 import type { Node, NodeFrame } from 'three/webgpu';
 
 export interface RendererTypeFlags {
@@ -52,9 +52,20 @@ export interface NodeBuilderViewMatrices {
   modelNormalViewMatrix?: Node<'mat3'>;
 }
 
+export interface PreparationItem {
+  readonly camera: Camera;
+  readonly pass: {
+    readonly overrideMaterial: { readonly isShadowPassMaterial?: boolean } | null;
+    /** Draw whose update rendered this pass; `null` for a pass rendered directly. */
+    readonly parent: PreparationItem | null;
+  };
+}
+
 export interface NodeRendererInternals {
   _nodes: { getForRenderCacheKey(object: NodeRenderObject): number | string };
   _precompilationState: object | null;
+  /** Set while `renderer.prepare()` runs; only the hybrid fork of three.js has it. */
+  _dryRun?: { readonly item: PreparationItem | null } | null;
   _callDepth: number;
 }
 

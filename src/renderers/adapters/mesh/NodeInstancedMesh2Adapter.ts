@@ -47,6 +47,18 @@ export class NodeInstancedMesh2Adapter extends InstancedMesh2AdapterBase {
     this._history?.prepare(frameId, this.mesh._indexBuffer.array, this.mesh.count);
   }
 
+  /**
+   * Prepares a draw that is only compiled. Once a history runs, changed matrices wait for the next real draw:
+   * uploading them between two frames would publish them as previous matrices and lose their motion.
+   */
+  public prepareCompilation(transparent: boolean): void {
+    if (InstanceMatrixHistory.get(this.mesh._matrixBuffer)?.hasStarted === true) {
+      this.prepareInputs(transparent);
+    } else {
+      this.prepareDraw(transparent);
+    }
+  }
+
   /** Releases this history consumer; the last consumer releases history resources, never source buffers. */
   public dispose(): void {
     this._history?.release();
@@ -73,10 +85,14 @@ export function updateInstance(frame: NodeFrame): void {
   const camera = frame.camera as Camera;
   const material = frame.material;
   const transparent = material !== null && material.transparent;
-  adapter.prepareSelection(camera, frame.renderId, getShadowPassCamera() ?? camera, transparent);
-  if ((frame.renderer as unknown as NodeRendererInternals)._precompilationState === null) {
-    adapter.prepareHistory(frame.frameId);
+  const renderer = frame.renderer as unknown as NodeRendererInternals;
+
+  adapter.prepareSelection(camera, frame.renderId, getShadowPassCamera(renderer) ?? camera, transparent);
+  if (renderer._precompilationState !== null || renderer._dryRun != null) {
+    adapter.prepareCompilation(transparent);
+    return;
   }
 
+  adapter.prepareHistory(frame.frameId);
   adapter.prepareDraw(transparent);
 }

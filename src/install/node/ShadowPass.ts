@@ -1,6 +1,6 @@
 import type { Camera } from 'three';
 import { ShadowNode } from 'three/webgpu';
-import type { ShadowNodeInternals } from '../ThreeInternals.js';
+import type { NodeRendererInternals, ShadowNodeInternals } from '../ThreeInternals.js';
 import { patchMethod } from '../MethodPatcher.js';
 
 let shadowPassCamera: Camera | null = null;
@@ -21,6 +21,13 @@ export function patchShadowPass(): void {
 }
 
 /** `null` outside shadow passes. */
-export function getShadowPassCamera(): Camera | null {
-  return shadowPassCamera;
+export function getShadowPassCamera(renderer: NodeRendererInternals): Camera | null {
+  return shadowPassCamera ?? getPreparedShadowPassCamera(renderer);
+}
+
+/** `renderer.prepare()` compiles shadow draws after `updateShadow` returned, so the camera comes from the draw that rendered the shadow map. */
+function getPreparedShadowPassCamera(renderer: NodeRendererInternals): Camera | null {
+  const pass = renderer._dryRun?.item?.pass;
+
+  return pass?.overrideMaterial?.isShadowPassMaterial === true ? pass.parent?.camera ?? null : null;
 }

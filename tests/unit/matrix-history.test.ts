@@ -185,6 +185,26 @@ it('handles lifecycle changes before history activation and copies the complete 
   expect(Array.from(previous.array.slice(0, 12))).toEqual(Array.from(mesh._matrixBuffer.array.slice(0, 12)));
 });
 
+it('keeps the motion of a frame when draws are compiled before it', () => {
+  const mesh = create();
+  mesh.addInstances(1);
+  const adapter = mesh._adapter as NodeInstancedMesh2Adapter;
+  const upload = vi.spyOn(mesh._matrixBuffer, 'prepare');
+  const tracked = track(adapter.getPreviousMatrix());
+  select(mesh, 0);
+  adapter.prepareCompilation(false);
+  expect(upload).toHaveBeenCalledOnce();
+  move(mesh, 0, 3);
+  draw(mesh, 1);
+  move(mesh, 0, 5);
+  adapter.prepareCompilation(false);
+  expect(upload).toHaveBeenCalledTimes(2);
+  draw(mesh, 2);
+  expect(tracked.array[3]).toBe(3);
+  draw(mesh, 3);
+  expect(tracked.array[3]).toBe(5);
+});
+
 it('routes ID resets through the mesh adapter only while a history is registered', () => {
   const mesh = create();
   mesh.addInstances(1);

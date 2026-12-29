@@ -1,5 +1,5 @@
 import { maxCoordinate, nodeSize, nodeWidth, nodeWidthBits } from '../utils/boxNodes.js';
-import type { BoxIndex } from './BoxIndex.js';
+import type { BoxSlots } from './BoxSlots.js';
 
 /** Bit of the slot state to read: the visible instances, or every instance. */
 export const visibleBit = 0;
@@ -22,12 +22,12 @@ const nearSides = new Uint32Array(18);
  * @param stateBit `visibleBit` or `leafBit`.
  * @returns Their count.
  */
-export function selectBoxes(index: BoxIndex, planes: Float64Array, stateBit: number, target: Uint32Array): number {
+export function selectBoxes(leaves: BoxSlots, planes: Float64Array, stateBit: number, target: Uint32Array): number {
   writeSides(planes);
 
-  const count = index.nodes.depth > 0 ? selectTreeBoxes(index, planes, stateBit, target) : 0;
+  const count = leaves.nodes.depth > 0 ? selectTreeBoxes(leaves, planes, stateBit, target) : 0;
 
-  return selectLooseBoxes(index, planes, stateBit, target, count, 1);
+  return selectLooseBoxes(leaves, planes, stateBit, target, count, 1);
 }
 
 /**
@@ -37,15 +37,15 @@ export function selectBoxes(index: BoxIndex, planes: Float64Array, stateBit: num
  * @returns Start of the IDs without a level.
  */
 export function selectBoxLevels(
-  index: BoxIndex, planes: Float64Array, position: Float64Array, thresholds: Float64Array, targets: Uint32Array[], counts: Uint32Array
+  leaves: BoxSlots, planes: Float64Array, position: Float64Array, thresholds: Float64Array, targets: Uint32Array[], counts: Uint32Array
 ): number {
   const last = targets[0].length - 1;
 
   writeSides(planes);
 
-  const start = selectLooseBoxes(index, planes, visibleBit, targets[0], last, -1) + 1;
+  const start = selectLooseBoxes(leaves, planes, visibleBit, targets[0], last, -1) + 1;
 
-  return index.nodes.depth > 0 ? selectTreeBoxLevels(index, planes, position, thresholds, targets, counts, start) : start;
+  return leaves.nodes.depth > 0 ? selectTreeBoxLevels(leaves, planes, position, thresholds, targets, counts, start) : start;
 }
 
 /**
@@ -55,17 +55,17 @@ export function selectBoxLevels(
  */
 // eslint-disable-next-line max-lines-per-function, max-params, complexity -- hot path: one traversal with the ray in locals
 export function selectRayBoxes(
-  index: BoxIndex, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, near: number, far: number, target: Uint32Array
+  leaves: BoxSlots, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, near: number, far: number, target: Uint32Array
 ): number {
   const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
   const x0 = ix < 0 ? nodeWidth : 0, x1 = nodeWidth - x0;
   const y0 = nodeWidth * (iy < 0 ? 3 : 2), y1 = nodeWidth * 5 - y0;
   const z0 = nodeWidth * (iz < 0 ? 5 : 4), z1 = nodeWidth * 9 - z0;
-  const ids = index.ids;
-  const levels = index.nodes.levels;
-  const looseEnd = index.treeSlots + index.looseCount;
-  let loose = index.treeSlots;
-  let top = pushRoot(index);
+  const ids = leaves.ids;
+  const levels = leaves.nodes.levels;
+  const looseEnd = leaves.treeSlots + leaves.looseCount;
+  let loose = leaves.treeSlots;
+  let top = pushRoot(leaves);
   let count = 0;
 
   while (top > 0 || loose < looseEnd) {
@@ -109,14 +109,14 @@ export function selectRayBoxes(
  * @returns Their count.
  */
 // eslint-disable-next-line max-lines-per-function, complexity -- hot path: one traversal with the box in locals
-export function selectOverlappingBoxes(index: BoxIndex, query: Float64Array, target: Uint32Array): number {
+export function selectOverlappingBoxes(leaves: BoxSlots, query: Float64Array, target: Uint32Array): number {
   const minX = query[0], minY = query[2], minZ = query[4];
   const maxX = Math.min(query[1], maxCoordinate), maxY = Math.min(query[3], maxCoordinate), maxZ = Math.min(query[5], maxCoordinate);
-  const ids = index.ids;
-  const levels = index.nodes.levels;
-  const looseEnd = index.treeSlots + index.looseCount;
-  let loose = index.treeSlots;
-  let top = pushRoot(index);
+  const ids = leaves.ids;
+  const levels = leaves.nodes.levels;
+  const looseEnd = leaves.treeSlots + leaves.looseCount;
+  let loose = leaves.treeSlots;
+  let top = pushRoot(leaves);
   let count = 0;
 
   while (top > 0 || loose < looseEnd) {
@@ -151,11 +151,11 @@ export function selectOverlappingBoxes(index: BoxIndex, query: Float64Array, tar
 }
 
 /** Starts a traversal at the root; returns the size of the stack. */
-function pushRoot(index: BoxIndex): number {
-  if (index.nodes.depth === 0) return 0;
+function pushRoot(leaves: BoxSlots): number {
+  if (leaves.nodes.depth === 0) return 0;
 
   nodeStack[0] = 0;
-  levelStack[0] = index.nodes.depth - 1;
+  levelStack[0] = leaves.nodes.depth - 1;
   planeStack[0] = everyPlane;
   lodStack[0] = unknownLevel;
   return 1;
@@ -174,12 +174,12 @@ function writeSides(planes: Float64Array): void {
 
 /** Planes with a box entirely inside are not tested again below it; nodes inside every plane are copied as a range of slots. */
 // eslint-disable-next-line max-lines-per-function -- hot path: one traversal over the flat arrays
-function selectTreeBoxes(index: BoxIndex, planes: Float64Array, stateBit: number, target: Uint32Array): number {
-  const levels = index.nodes.levels;
-  const ids = index.ids;
-  const states = index.states;
+function selectTreeBoxes(leaves: BoxSlots, planes: Float64Array, stateBit: number, target: Uint32Array): number {
+  const levels = leaves.nodes.levels;
+  const ids = leaves.ids;
+  const states = leaves.states;
   let count = 0;
-  let top = pushRoot(index);
+  let top = pushRoot(leaves);
 
   while (top > 0) {
     const level = levelStack[--top];
@@ -207,7 +207,7 @@ function selectTreeBoxes(index: BoxIndex, planes: Float64Array, stateBit: number
         continue;
       }
 
-      count = copyNodeIds(index, level, child, stateBit, target, count);
+      count = copyNodeIds(leaves, level, child, stateBit, target, count);
     }
   }
 
@@ -217,15 +217,15 @@ function selectTreeBoxes(index: BoxIndex, planes: Float64Array, stateBit: number
 /** As `selectTreeBoxes`; below a node whose box is within one distance level, distances are not measured again. */
 // eslint-disable-next-line max-lines-per-function -- hot path: one traversal over the flat arrays
 function selectTreeBoxLevels(
-  index: BoxIndex, planes: Float64Array, position: Float64Array, thresholds: Float64Array, targets: Uint32Array[], counts: Uint32Array,
+  leaves: BoxSlots, planes: Float64Array, position: Float64Array, thresholds: Float64Array, targets: Uint32Array[], counts: Uint32Array,
   unmeasuredEnd: number
 ): number {
-  const levels = index.nodes.levels;
-  const ids = index.ids;
-  const states = index.states;
+  const levels = leaves.nodes.levels;
+  const ids = leaves.ids;
+  const states = leaves.states;
   const unmeasured = targets[0];
   let unmeasuredStart = unmeasuredEnd;
-  let top = pushRoot(index);
+  let top = pushRoot(leaves);
 
   while (top > 0) {
     const level = levelStack[--top];
@@ -264,7 +264,7 @@ function selectTreeBoxLevels(
         continue;
       }
 
-      counts[childLOD] = copyNodeIds(index, level, child, visibleBit, targets[childLOD], counts[childLOD]);
+      counts[childLOD] = copyNodeIds(leaves, level, child, visibleBit, targets[childLOD], counts[childLOD]);
     }
   }
 
@@ -272,14 +272,14 @@ function selectTreeBoxLevels(
 }
 
 /** Writes the IDs below a node, whose slots are consecutive, from `start` on, and returns the next position. */
-function copyNodeIds(index: BoxIndex, level: number, node: number, stateBit: number, target: Uint32Array, start: number): number {
-  const ids = index.ids;
-  const states = index.states;
+function copyNodeIds(leaves: BoxSlots, level: number, node: number, stateBit: number, target: Uint32Array, start: number): number {
+  const ids = leaves.ids;
+  const states = leaves.states;
   const first = node << (nodeWidthBits * level);
-  const end = Math.min(first + (1 << (nodeWidthBits * level)), index.treeSize);
+  const end = Math.min(first + (1 << (nodeWidthBits * level)), leaves.treeSize);
   let position = start;
 
-  if (index.unseenCount === 0) {
+  if (leaves.unseenCount === 0) {
     for (let slot = first; slot < end; slot++) {
       target[position++] = ids[slot];
     }
@@ -352,10 +352,10 @@ function getDistanceLevel(distanceSq: number, thresholds: Float64Array): number 
  * `SphereIndex.select`.
  */
 // eslint-disable-next-line max-lines-per-function -- hot path: one pass over the boxes with the planes in locals
-function selectLooseBoxes(index: BoxIndex, planes: Float64Array, stateBit: number, target: Uint32Array, start: number, step: number): number {
-  const boxes = index.nodes.levels[0];
-  const ids = index.ids;
-  const states = index.states;
+function selectLooseBoxes(leaves: BoxSlots, planes: Float64Array, stateBit: number, target: Uint32Array, start: number, step: number): number {
+  const boxes = leaves.nodes.levels[0];
+  const ids = leaves.ids;
+  const states = leaves.states;
   const ax = planes[0], ay = planes[1], az = planes[2], aw = planes[3], a0 = farSides[0], a1 = farSides[1], a2 = farSides[2];
   const bx = planes[4], by = planes[5], bz = planes[6], bw = planes[7], b0 = farSides[3], b1 = farSides[4], b2 = farSides[5];
   const cx = planes[8], cy = planes[9], cz = planes[10], cw = planes[11], c0 = farSides[6], c1 = farSides[7], c2 = farSides[8];
@@ -364,7 +364,7 @@ function selectLooseBoxes(index: BoxIndex, planes: Float64Array, stateBit: numbe
   const fx = planes[20], fy = planes[21], fz = planes[22], fw = planes[23], f0 = farSides[15], f1 = farSides[16], f2 = farSides[17];
   let position = start;
 
-  for (let slot = index.treeSlots, end = index.treeSlots + index.looseCount; slot < end; slot++) {
+  for (let slot = leaves.treeSlots, end = leaves.treeSlots + leaves.looseCount; slot < end; slot++) {
     const box = (slot >> nodeWidthBits) * nodeSize + (slot & (nodeWidth - 1));
     const isSelected = (states[slot] >> stateBit)
       & (+(ax * boxes[box + a0] + ay * boxes[box + a1] + az * boxes[box + a2] + aw >= 0))

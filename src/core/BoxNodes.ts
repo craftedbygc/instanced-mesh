@@ -1,5 +1,11 @@
 import { nodeSize, nodeWidth, nodeWidthBits, writeEmptyBox, writeNodeBox } from '../utils/boxNodes.js';
 
+/** Changes of a node: its box can be too large, or too small. */
+const shrunk = 1;
+const stretched = 2;
+/** Nodes whose boxes are too large that are refitted at once: it only makes queries faster. */
+const maxShrunkNodes = 512;
+
 /** Boxes of the leaves of a tree and of its nodes, level by level: every eight nodes in a row form a parent, without links. */
 export class BoxNodes {
   /** Boxes of the leaf slots, then of the nodes of each level. */
@@ -12,24 +18,19 @@ export class BoxNodes {
   private _hasDirtyNodes = false;
   private _leafNodes = 0;
 
-  /** @param margin Expansion of the nodes of leaves: instances that move less than it change no node. */
-  public constructor(margin: number) {
-    this._margin = margin;
-  }
-
   /**
-   * @param slotNodes Nodes of leaf slots, including the ones outside the tree.
-   * @param treeNodes Largest number of them in the tree.
+   * @param margin Expansion of the nodes of leaves: instances that move less than it change no node.
+   * @param leafNodes Largest number of nodes of leaves.
    */
-  public allocate(slotNodes: number, treeNodes: number): void {
+  public constructor(margin: number, leafNodes: number) {
+    this._margin = margin;
+
     const levels = this.levels;
     const isDirty = this._isDirty;
-    let nodes = treeNodes;
+    let nodes = leafNodes;
 
-    levels.length = 0;
-    levels.push(new Float32Array(slotNodes * nodeSize));
-    isDirty.length = 0;
-    isDirty.push(new Uint8Array(treeNodes));
+    levels.push(new Float32Array(nodes * nodeSize));
+    isDirty.push(new Uint8Array(nodes));
 
     while (nodes > 1) {
       nodes = Math.ceil(nodes / nodeWidth);
@@ -40,6 +41,12 @@ export class BoxNodes {
 
   /** Starts a tree over the first `leafNodes` nodes of slots, whose boxes are written; 0 for no tree. */
   public build(leafNodes: number): void {
+    this.layOut(leafNodes);
+    this.refitAll();
+  }
+
+  /** Sets the depth, and empties the slots after the last node of each level. The boxes of the nodes are written next. */
+  public layOut(leafNodes: number): void {
     let nodes = leafNodes;
 
     this._leafNodes = leafNodes;
@@ -55,21 +62,49 @@ export class BoxNodes {
       this.depth++;
       nodes = parents;
     }
-
-    this.refitAll();
   }
 
-  /** Marks the node of a leaf slot changed. */
-  public markDirty(slot: number): void {
-    this._isDirty[0][slot >> nodeWidthBits] = 1;
+  /** Writes the boxes of some nodes of leaves. */
+  public refitLeafNodes(start: number, end: number): void {
+    for (let node = start; node < end; node++) {
+      this.refitNode(1, node);
+    }
+  }
+
+  /** Adds nodes of leaves at the end of the tree, or removes them. The next `refitDirty` updates the nodes above. */
+  public resize(leafNodes: number): void {
+    const isDirty = this._isDirty[0];
+
+    isDirty.fill(stretched, Math.min(this._leafNodes, leafNodes - 1), leafNodes);
+    // A tree that gets deeper has no box for the first nodes in its new level.
+    isDirty[0] = stretched;
+    this._hasDirtyNodes = true;
+    this.layOut(leafNodes);
+  }
+
+  /** Marks the node of a leaf slot that moved out of its box. */
+  public markStretched(slot: number): void {
+    this._isDirty[0][slot >> nodeWidthBits] = stretched;
+    this._hasDirtyNodes = true;
+  }
+
+  /** Marks the node of a leaf slot that was emptied. */
+  public markShrunk(slot: number): void {
+    this._isDirty[0][slot >> nodeWidthBits] |= shrunk;
     this._hasDirtyNodes = true;
   }
 
   public refitAll(): void {
-    const isDirty = this._isDirty;
-    let nodes = this._leafNodes;
+    this.refitLeafNodes(0, this.depth > 1 ? this._leafNodes : 0);
+    this.refitUpperNodes();
+  }
 
-    for (let level = 1, l = this.depth; level < l; level++) {
+  /** Writes the boxes of every node above the nodes of leaves. */
+  public refitUpperNodes(): void {
+    const isDirty = this._isDirty;
+    let nodes = Math.ceil(this._leafNodes / nodeWidth);
+
+    for (let level = 2, l = this.depth; level < l; level++) {
       for (let node = 0; node < nodes; node++) {
         this.refitNode(level, node);
       }
@@ -84,31 +119,36 @@ export class BoxNodes {
     this._hasDirtyNodes = false;
   }
 
+  /** Refits the changed nodes, except those whose boxes are too large when there are many: they are left to the next calls. */
   public refitDirty(): void {
     if (!this._hasDirtyNodes) return;
 
     let nodes = this._leafNodes;
 
-    for (let level = 1, l = this.depth; level < l; level++) {
-      this.refitDirtyLevel(level, nodes);
-      nodes = Math.ceil(nodes / nodeWidth);
-    }
+    this._hasDirtyNodes = this.refitDirtyLevel(1, nodes);
 
-    this._isDirty[this.depth - 1][0] = 0;
-    this._hasDirtyNodes = false;
+    for (let level = 2, l = this.depth; level < l; level++) {
+      nodes = Math.ceil(nodes / nodeWidth);
+      this.refitDirtyLevel(level, nodes);
+    }
   }
 
-  private refitDirtyLevel(level: number, nodes: number): void {
+  /** Returns whether there are nodes left. */
+  private refitDirtyLevel(level: number, nodes: number): boolean {
     const isDirty = this._isDirty[level - 1];
     const isParentDirty = this._isDirty[level];
+    let shrunkCount = 0;
 
     for (let node = 0; node < nodes; node++) {
       if (isDirty[node] === 0) continue;
+      if (isDirty[node] === shrunk && shrunkCount++ >= maxShrunkNodes) continue;
 
       isDirty[node] = 0;
-      isParentDirty[node >> nodeWidthBits] = 1;
+      isParentDirty[node >> nodeWidthBits] = stretched;
       this.refitNode(level, node);
     }
+
+    return shrunkCount > maxShrunkNodes;
   }
 
   private refitNode(level: number, node: number): void {

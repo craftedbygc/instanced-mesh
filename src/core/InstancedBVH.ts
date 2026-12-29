@@ -131,10 +131,10 @@ export class InstancedBVH {
   public visitBoxes(depth: number, onBox: (box: Box3) => void): void {
     this.refresh();
 
-    const index = this._index;
-    const nodes = index.nodes;
+    const leaves = this._index.slots;
+    const nodes = leaves.nodes;
     const level = Math.max(0, nodes.depth - Math.max(1, depth));
-    const slots = Math.ceil(index.treeSlots / nodeWidth ** level);
+    const slots = Math.ceil(leaves.treeSlots / nodeWidth ** level);
 
     if (depth > 0) {
       this.visitSlots(nodes.levels[level], 0, slots, onBox);
@@ -142,7 +142,7 @@ export class InstancedBVH {
       this.visitRoot(nodes.levels[level], slots, onBox);
     }
 
-    this.visitSlots(nodes.levels[0], index.treeSlots, index.treeSlots + index.looseCount, onBox);
+    this.visitSlots(nodes.levels[0], leaves.treeSlots, leaves.treeSlots + leaves.looseCount, onBox);
   }
 
   /** @internal Rebuilds the tree when the culling bounds of the target differ from those its leaves were built from. */
@@ -194,7 +194,7 @@ export class InstancedBVH {
 
     this.prepareFrustum(projScreenMatrix, coordinateSystem, reversedDepth);
 
-    const count = selectBoxes(this._index, _planes, leafBit, found);
+    const count = selectBoxes(this._index.slots, _planes, leafBit, found);
 
     for (let i = 0; i < count; i++) {
       onFrustumIntersection(found[i]);
@@ -206,7 +206,7 @@ export class InstancedBVH {
   /** @internal Writes the visible IDs whose leaf boxes intersect a frustum into `target`; returns their count. */
   public select(projScreenMatrix: Matrix4, coordinateSystem: CoordinateSystem, reversedDepth: boolean, target: Uint32Array): number {
     this.prepareFrustum(projScreenMatrix, coordinateSystem, reversedDepth);
-    return selectBoxes(this._index, _planes, visibleBit, target);
+    return selectBoxes(this._index.slots, _planes, visibleBit, target);
   }
 
   /**
@@ -228,7 +228,7 @@ export class InstancedBVH {
 
     applyInverseSimilarityToPoint(world, scaleSq, camera[12], camera[13], camera[14], _cameraPosition);
     this.prepareFrustum(projScreenMatrix, coordinateSystem, reversedDepth);
-    return selectBoxLevels(this._index, _planes, _cameraPosition, thresholds, list.arrays, list.counts);
+    return selectBoxLevels(this._index.slots, _planes, _cameraPosition, thresholds, list.arrays, list.counts);
   }
 
   /** @internal Whether every leaf box contains the instance point at `(x, y, z)`. */
@@ -256,7 +256,7 @@ export class InstancedBVH {
     this.startPass();
 
     const count = selectRayBoxes(
-      this._index, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, raycaster.near, raycaster.far, found
+      this._index.slots, origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, raycaster.near, raycaster.far, found
     );
 
     for (let i = 0; i < count; i++) {
@@ -285,7 +285,7 @@ export class InstancedBVH {
     _box[4] = min.z;
     _box[5] = max.z;
 
-    const count = selectOverlappingBoxes(this._index, _box, found);
+    const count = selectOverlappingBoxes(this._index.slots, _box, found);
     let isStopped = false;
 
     for (let i = 0; i < count && !isStopped; i++) {

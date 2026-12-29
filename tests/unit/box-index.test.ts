@@ -4,6 +4,7 @@ import type { Camera } from 'three';
 import { InstancedMesh2 } from '../../src/index.js';
 import type { BVHParams } from '../../src/index.js';
 import type { BoxIndex } from '../../src/core/BoxIndex.js';
+import type { BoxSlots } from '../../src/core/BoxSlots.js';
 import type { InstancedBVH } from '../../src/core/InstancedBVH.js';
 import { uninstallInstancedRenderer } from '../../src/install/Installation.js';
 import { getBoxOffset, getMortonCode, readBox } from '../../src/utils/boxNodes.js';
@@ -47,6 +48,42 @@ function indexOf(mesh: InstancedMesh2): BoxIndex {
   return (mesh.bvh as unknown as { _index: BoxIndex })._index;
 }
 
+function slotsOf(mesh: InstancedMesh2): BoxSlots {
+  return indexOf(mesh).slots;
+}
+
+function isBuilding(mesh: InstancedMesh2): boolean {
+  return (indexOf(mesh) as unknown as { isBuilding: boolean }).isBuilding;
+}
+
+/** Selects until the tree in progress takes over. */
+function finishBuild(mesh: InstancedMesh2): void {
+  let passes = 0;
+  for (; isBuilding(mesh); passes++) select(mesh);
+  expect(passes).toBeGreaterThan(1);
+  expect(passes).toBeLessThan(50);
+}
+
+/** Moves single instances far away until a new tree is started. */
+function wearOut(mesh: InstancedMesh2, next: () => number): InstancedMesh2 {
+  for (let pass = 0; pass < 100; pass++) select(mesh);
+  for (let id = 0; !isBuilding(mesh); id += 10) {
+    for (let i = 0; i < 10; i++) translate(mesh, id + i, (next() - 0.5) * 60, (next() - 0.5) * 60);
+    select(mesh);
+  }
+  return mesh;
+}
+
+function boxAt(boxes: Float32Array, slot: number): Box3 {
+  const box = new Box3();
+  readBox(boxes, slot, box);
+  return box;
+}
+
+function readSize(boxes: Float32Array, slot: number): number {
+  return boxAt(boxes, slot).getSize(new Vector3()).length();
+}
+
 function bvhOf(mesh: InstancedMesh2): InstancedBVH {
   return mesh.bvh as InstancedBVH;
 }
@@ -66,33 +103,54 @@ camera.updateMatrixWorld(true);
 function select(mesh: InstancedMesh2, view: Camera = camera): number[] {
   mesh.updateMatrixWorld(true);
   mesh.performFrustumCulling(view);
-  return Array.from(mesh._indexBuffer.array.subarray(0, mesh.count)).sort((a, b) => a - b);
+  return levelsOf(mesh).flat().sort((a, b) => a - b);
+}
+
+/** IDs selected by the last culling, per LOD level. */
+function levelsOf(mesh: InstancedMesh2): number[][] {
+  const objects = mesh.LODInfo === null ? [mesh] : mesh.LODInfo.objects;
+  return objects.map((object) => Array.from(object._indexBuffer.array.subarray(0, object.count)));
+}
+
+/** Every selected instance is in the level of its distance. */
+function expectLevels(mesh: InstancedMesh2, distances: number[], view: Camera = camera): void {
+  const position = new Vector3();
+  const wrong: string[] = [];
+  select(mesh, view);
+  for (const [level, ids] of levelsOf(mesh).entries()) {
+    for (const id of ids) {
+      const distance = mesh.getPositionAt(id, position).distanceTo(view.position);
+      if (distance < distances[level] - 1e-3 || distance > (distances[level + 1] ?? Infinity) + 1e-3) wrong.push(`${id} at ${distance} in level ${level}`);
+    }
+  }
+  expect(wrong).toEqual([]);
 }
 
 /** Every slot, node box and lookup agrees with the instances. */
 function expectConsistent(mesh: InstancedMesh2): void {
   const index = indexOf(mesh);
-  const { ids, states, treeSlots, looseCount } = index;
-  const levels = index.nodes.levels;
+  const { ids, states, treeSlots, looseCount } = index.slots;
+  const levels = index.slots.nodes.levels;
   const listed: number[] = [];
   let unseen = 0;
   for (let slot = 0; slot < treeSlots + looseCount; slot++) {
     const state = states[slot];
-    if (slot < index.treeSize && state !== 3) unseen++;
+    if (slot < index.slots.treeSize && state !== 3) unseen++;
+    if (slot < treeSlots) expect(state).toBeLessThan(4);
     if (state === 0) {
       expect(slot).toBeLessThan(treeSlots);
       expect(readBox(levels[0], slot, new Box3())).toBe(false);
       continue;
     }
     listed.push(ids[slot]);
-    expect(state).toBe(mesh.getVisibilityAt(ids[slot]) ? 3 : 2);
+    expect(state & 3).toBe(mesh.getVisibilityAt(ids[slot]) ? 3 : 2);
   }
   const active: number[] = [];
   for (let id = 0; id < mesh._instanceIdEnd; id++) if (mesh.getActiveAt(id)) active.push(id);
   expect(listed.sort((a, b) => a - b)).toEqual(active);
   expect(index.size).toBe(active.length);
-  expect(index.unseenCount).toBe(unseen);
-  for (let level = 0, slots = treeSlots; level < index.nodes.depth - 1; level++, slots = Math.ceil(slots / 8)) {
+  expect(index.slots.unseenCount).toBe(unseen);
+  for (let level = 0, slots = treeSlots; level < index.slots.nodes.depth - 1; level++, slots = Math.ceil(slots / 8)) {
     const parent = new Box3();
     const child = new Box3();
     for (let slot = 0; slot < slots; slot++) {
@@ -153,8 +211,8 @@ describe('BoxIndex', () => {
     const mesh = create(1000, next, config);
     if (config.getBBoxFromBSphere !== true) expectReference(mesh);
     expectConsistent(mesh);
-    expect(indexOf(mesh).nodes.depth).toBe(4);
-    expect(indexOf(mesh).looseCount).toBe(0);
+    expect(slotsOf(mesh).nodes.depth).toBe(4);
+    expect(slotsOf(mesh).looseCount).toBe(0);
     for (let i = 0; i < 40; i++) mesh.setVisibilityAt(Math.floor(next() * 1000), false);
     for (let i = 0; i < 60; i++) mesh.removeInstances(Math.floor(next() * 1000));
     expectConsistent(mesh);
@@ -166,8 +224,8 @@ describe('BoxIndex', () => {
 
   it('keeps small populations out of a tree', () => {
     const mesh = create(64, random(4), {}, 30);
-    expect(indexOf(mesh).nodes.depth).toBe(0);
-    expect(indexOf(mesh).looseCount).toBe(64);
+    expect(slotsOf(mesh).nodes.depth).toBe(0);
+    expect(slotsOf(mesh).looseCount).toBe(64);
     expectReference(mesh);
     mesh.removeInstances(0, 63, 20);
     expectReference(mesh);
@@ -178,7 +236,7 @@ describe('BoxIndex', () => {
     meshes.push(mesh);
     mesh.addInstances(100);
     mesh.computeBVH();
-    expect(indexOf(mesh).nodes.depth).toBeGreaterThan(0);
+    expect(slotsOf(mesh).nodes.depth).toBeGreaterThan(0);
     expectReference(mesh);
   });
 
@@ -189,13 +247,13 @@ describe('BoxIndex', () => {
       for (let i = 0; i < moved; i++) translate(mesh, i, (next() - 0.5) * 0.3, (next() - 0.5) * 0.3);
       expectReference(mesh);
     }
-    expect(indexOf(mesh).nodes.depth).toBeGreaterThan(0);
+    expect(slotsOf(mesh).nodes.depth).toBeGreaterThan(0);
   });
 
   it('keeps node boxes unchanged by moves inside the margin', () => {
     const mesh = create(200, random(6), { margin: 1 });
     select(mesh);
-    const nodes = indexOf(mesh).nodes;
+    const nodes = slotsOf(mesh).nodes;
     const before = Array.from(nodes.levels[1]);
     for (let id = 0; id < 10; id++) translate(mesh, id, 0.2, -0.2);
     expectReference(mesh);
@@ -211,11 +269,11 @@ describe('BoxIndex', () => {
     select(mesh);
     for (let id = 0; id < 20; id++) translate(mesh, id, (next() - 0.5) * 60, (next() - 0.5) * 60);
     expectReference(mesh);
-    const looseCount = indexOf(mesh).looseCount;
+    const looseCount = slotsOf(mesh).looseCount;
     expect(looseCount).toBeGreaterThan(10);
     for (let id = 0; id < 1000; id++) translate(mesh, id, id > 100 && id < 130 ? 40 : 0.01, 0);
     expectReference(mesh);
-    expect(indexOf(mesh).looseCount).toBeGreaterThan(looseCount);
+    expect(slotsOf(mesh).looseCount).toBeGreaterThan(looseCount);
     mesh.removeInstances(0, 1, 2, 3, 120, 125);
     mesh.setVisibilityAt(5, false);
     mesh.setVisibilityAt(700, false);
@@ -231,14 +289,64 @@ describe('BoxIndex', () => {
       select(mesh);
       expectReference(mesh);
     }
-    expect([index.nodes.depth, index.looseCount]).toEqual([0, 1000]);
+    expect([index.slots.nodes.depth, index.slots.looseCount]).toEqual([0, 1000]);
     for (let pass = 0; pass < 40; pass++) select(mesh);
     for (let id = 0; id < 500; id++) translate(mesh, id, 1, 1);
     for (let pass = 0; pass < 60; pass++) select(mesh);
-    expect(index.nodes.depth).toBe(0);
+    expect(isBuilding(mesh)).toBe(false);
     select(mesh);
     select(mesh);
-    expect(index.nodes.depth).toBeGreaterThan(0);
+    expect(isBuilding(mesh)).toBe(true);
+    expect(index.slots.nodes.depth).toBe(0);
+    finishBuild(mesh);
+    expect(index.slots.nodes.depth).toBeGreaterThan(0);
+    expectReference(mesh);
+  });
+
+  it('gives up the next tree when much moves again, and waits longer for another one', () => {
+    const next = random(23);
+    const mesh = create(1000, next);
+    const slots = slotsOf(mesh);
+    const moveSome = (count: number): void => {
+      for (let i = 0; i < count; i++) translate(mesh, Math.floor(next() * 1000), (next() - 0.5) * 60, (next() - 0.5) * 60);
+    };
+    const waitForBuild = (): number => {
+      let passes = 0;
+      for (; !isBuilding(mesh); passes++) select(mesh);
+      return passes;
+    };
+    for (let step = 0; step < 4; step++) {
+      moveSome(1000);
+      select(mesh);
+    }
+    expect(waitForBuild()).toBeLessThan(70);
+    moveSome(100);
+    select(mesh);
+    expect(isBuilding(mesh)).toBe(false);
+    expect(waitForBuild()).toBeLessThan(70);
+    for (let pass = 0; pass < 10; pass++) {
+      moveSome(50);
+      select(mesh);
+    }
+    expect(isBuilding(mesh)).toBe(false);
+    expect(waitForBuild()).toBeGreaterThan(100);
+    expect(slotsOf(mesh)).toBe(slots);
+    finishBuild(mesh);
+    expect(slotsOf(mesh)).not.toBe(slots);
+    expectReference(mesh);
+  });
+
+  it('gives a small population no tree once calm', () => {
+    const next = random(24);
+    const mesh = create(200, next);
+    for (let step = 0; step < 4; step++) {
+      for (let id = 0; id < 200; id++) translate(mesh, id, (next() - 0.5) * 90, (next() - 0.5) * 90);
+      select(mesh);
+    }
+    mesh.removeInstances(...Array.from({ length: 150 }, (_value, id) => id));
+    for (let pass = 0; pass < 70; pass++) select(mesh);
+    expect(isBuilding(mesh)).toBe(false);
+    expect(slotsOf(mesh).nodes.depth).toBe(0);
     expectReference(mesh);
   });
 
@@ -248,10 +356,176 @@ describe('BoxIndex', () => {
     const index = indexOf(mesh);
     for (let pass = 0; pass < 130; pass++) select(mesh);
     for (let id = 0; id < 400; id++) translate(mesh, id, (next() - 0.5) * 90, (next() - 0.5) * 90);
+    const previous = index.slots;
     select(mesh);
-    expect(index.nodes.depth).toBeGreaterThan(0);
-    expect(index.looseCount).toBe(0);
+    expect(isBuilding(mesh)).toBe(true);
+    expect(index.slots).toBe(previous);
+    finishBuild(mesh);
+    expect(index.slots).not.toBe(previous);
+    expect([index.slots.treeSlots, index.slots.looseCount]).toEqual([1000, 0]);
     expectReference(mesh);
+  });
+
+  it('applies every kind of change made while a tree is built, in each pass of the build', () => {
+    const next = random(25);
+    const mesh = wearOut(create(1000, next, {}, 100), next);
+    const nodeSizes = (): number => {
+      const { levels } = slotsOf(mesh).nodes;
+      let sum = 0;
+      for (let slot = 0; slot < 125; slot++) if (readBox(levels[1], slot, new Box3())) sum += readSize(levels[1], slot);
+      return sum / 125;
+    };
+    mesh.removeInstances(...Array.from({ length: 40 }, (_value, id) => 900 + id));
+    for (let pass = 0; isBuilding(mesh); pass++) {
+      const id = pass * 5;
+      for (let i = 0; i < 3; i++) translate(mesh, 400 + id + i, (next() - 0.5) * 90, (next() - 0.5) * 90);
+      translate(mesh, 700 + pass, 0.01, 0.01);
+      mesh.setVisibilityAt(600 + pass, false);
+      mesh.setVisibilityAt(650 + (pass >> 1), pass % 2 === 1);
+      mesh.removeInstances(800 + pass);
+      if (pass % 3 === 0) mesh.addInstances(1, (entity) => entity.position.set((next() - 0.5) * 90, 0, (next() - 0.5) * 90));
+      select(mesh);
+      expectConsistent(mesh);
+    }
+    expect(indexOf(mesh).slots.builtSlots).toBeGreaterThan(900);
+    expectReference(mesh);
+    // Instances that jumped after they were sorted would make their nodes much larger.
+    const size = nodeSizes();
+    mesh.computeBVH();
+    expect(size).toBeLessThan(nodeSizes() * 1.15);
+  });
+
+  it('forgets a build when the capacity changes, the tree is cleared or everything is built at once', () => {
+    const next = random(26);
+    for (const change of [
+      (mesh: InstancedMesh2) => mesh.resizeCapacity(1500),
+      (mesh: InstancedMesh2) => mesh.clearInstances(),
+      (mesh: InstancedMesh2) => {
+        mesh.computeBVH();
+      },
+      (mesh: InstancedMesh2) => mesh.addInstances(700, (entity) => entity.position.set((next() - 0.5) * 90, 0, (next() - 0.5) * 90))
+    ]) {
+      const mesh = wearOut(create(1000, next), next);
+      for (let pass = 0; pass < 10; pass++) select(mesh);
+      change(mesh);
+      select(mesh);
+      expect(isBuilding(mesh)).toBe(false);
+      expectReference(mesh);
+    }
+  });
+
+  it('takes over a tree whose instances were removed while it was built', () => {
+    const next = random(27);
+    for (const passes of [0, 3, 14, 34]) {
+      const mesh = wearOut(create(1000, next), next);
+      for (let pass = 0; pass < passes; pass++) select(mesh);
+      for (let id = 0; id < 1000; id++) if (id % 200 !== 7) mesh.removeInstances(id);
+      expectReference(mesh);
+      if (isBuilding(mesh)) finishBuild(mesh);
+      expectReference(mesh);
+      mesh.addInstances(300, (entity) => entity.position.set((next() - 0.5) * 90, 0, (next() - 0.5) * 90));
+      expectReference(mesh);
+    }
+  });
+
+  it('keeps every instance when all of them move far away while a tree is built', () => {
+    const next = random(29);
+    const mesh = wearOut(create(1000, next), next);
+    const slots = slotsOf(mesh);
+    for (let step = 0; isBuilding(mesh); step++) {
+      for (let id = 0; id < 1000; id++) translate(mesh, id, (step % 2 === 0 ? 1 : -1) * (100 + id), 0);
+      select(mesh);
+      expectConsistent(mesh);
+    }
+    expect(slotsOf(mesh)).toBe(slots);
+    expect(slotsOf(mesh).nodes.depth).toBe(0);
+    expectReference(mesh);
+  });
+
+  it('builds a tree of instances at one position', () => {
+    const next = random(30);
+    const mesh = create(1000, next);
+    for (let step = 0; step < 4; step++) {
+      for (let id = 0; id < 1000; id++) translate(mesh, id, (next() - 0.5) * 60, 0);
+      select(mesh);
+    }
+    for (let id = 0; id < 1000; id++) mesh.setMatrixAt(id, new Matrix4());
+    for (let pass = 0; pass < 65; pass++) select(mesh);
+    finishBuild(mesh);
+    expect(slotsOf(mesh).nodes.depth).toBeGreaterThan(0);
+    expectReference(mesh);
+  });
+
+  it('leaves nodes that are only too large to later selections', () => {
+    const next = random(28);
+    const mesh = create(8000, next, {}, 300);
+    for (let id = 0; id < 8000; id += 9) translate(mesh, id, 1000, 0);
+    select(mesh);
+    const count = (): number => {
+      const { levels } = slotsOf(mesh).nodes;
+      let tight = 0;
+      for (let slot = 0; slot < 1000; slot++) {
+        const union = new Box3();
+        for (let i = 0; i < 8; i++) if (readBox(levels[0], slot * 8 + i, new Box3())) union.union(boxAt(levels[0], slot * 8 + i));
+        if (union.equals(boxAt(levels[1], slot))) tight++;
+      }
+      return tight;
+    };
+    expect(count()).toBeLessThan(950);
+    expectConsistent(mesh);
+    select(mesh);
+    expect(count()).toBe(1000);
+    expectReference(mesh);
+  });
+
+  it('gives instances that jump together nodes of their own, one selection later', () => {
+    const next = random(20);
+    const mesh = create(504, next);
+    const index = indexOf(mesh);
+    const depth = index.slots.nodes.depth;
+    for (let id = 100; id < 200; id++) translate(mesh, id, 200, 0);
+    select(mesh);
+    expect([index.slots.treeSlots, index.slots.looseCount]).toEqual([504, 100]);
+    select(mesh);
+    expect([index.slots.treeSlots, index.slots.looseCount]).toEqual([608, 0]);
+    expect(index.slots.nodes.depth).toBe(depth + 1);
+    expectReference(mesh);
+  });
+
+  it('does not group instances that keep moving', () => {
+    const mesh = create(1200, random(21));
+    const index = indexOf(mesh);
+    for (let step = 0; step < 60; step++) {
+      for (let id = 0; id < 60; id++) translate(mesh, id, 0.7, 0);
+      select(mesh);
+    }
+    expect(index.slots.treeSlots).toBe(1200);
+    expect(index.slots.looseCount).toBeGreaterThan(40);
+    expectReference(mesh);
+    for (let step = 0; step < 4; step++) {
+      for (let id = 500; id < 600; id++) translate(mesh, id, step % 2 === 0 ? 300 : -300, 0);
+      for (let pass = 0; pass < 3; pass++) select(mesh);
+    }
+    expect(index.slots.treeSlots).toBe(1304);
+    expect(index.slots.looseCount).toBeGreaterThan(140);
+    expectReference(mesh);
+  });
+
+  it('reuses the slots of groups that were removed, without building a new tree', () => {
+    const next = random(22);
+    const mesh = create(1000, next);
+    const index = indexOf(mesh);
+    mesh.removeInstances(...Array.from({ length: 120 }, (_value, id) => id));
+    for (let step = 0; step < 6; step++) {
+      mesh.addInstances(100, (entity) => entity.position.set(step * 5 + next() * 5, 0, next() * 5));
+      select(mesh);
+      select(mesh);
+      expect(index.slots.looseCount).toBe(0);
+      expect(index.slots.treeSlots).toBeLessThanOrEqual(1000 + 250);
+      expectReference(mesh);
+      const first = index.slots.ids[1000];
+      if (step < 5) mesh.removeInstances(...Array.from({ length: 1000 }, (_value, id) => id).filter((id) => id !== first && index.slots.ids.indexOf(id) >= 1000));
+    }
   });
 
   it('lets leaves stay in the tree when there is no loose slot left', () => {
@@ -261,7 +535,7 @@ describe('BoxIndex', () => {
     select(mesh);
     for (let id = 0; id < 1000; id++) translate(mesh, id, 500 * (1 + (id % 7)), 0);
     mesh.bvh?.getBoxAt(0, new Box3());
-    expect(index.nodes.depth).toBe(0);
+    expect(index.slots.nodes.depth).toBe(0);
     expectReference(mesh);
   });
 
@@ -274,7 +548,7 @@ describe('BoxIndex', () => {
     mesh.setVisibilityAt(899, false);
     mesh.removeInstances(500, 898);
     expectReference(mesh);
-    expect(indexOf(mesh).nodes.depth).toBeGreaterThan(0);
+    expect(slotsOf(mesh).nodes.depth).toBeGreaterThan(0);
     mesh.bvh?.insertRange([1, 2, 899]);
     expectReference(mesh);
     mesh.clearInstances();
@@ -325,7 +599,7 @@ describe('BoxIndex', () => {
     expectReference(mesh);
     for (const id of [5, 6]) mesh.setVisibilityAt(id, true);
     expectReference(mesh);
-    expect(indexOf(mesh).unseenCount).toBe(2);
+    expect(slotsOf(mesh).unseenCount).toBe(2);
   });
 
   it('drops the changes of removed instances', () => {
@@ -335,6 +609,76 @@ describe('BoxIndex', () => {
     mesh.removeInstances(10);
     mesh.bvh?.move(10);
     expectReference(mesh);
+  });
+});
+
+describe('BoxIndex under random changes', () => {
+  /** Random changes as applications make them, each followed by a comparison with a test of every instance. */
+  function* changeAtRandom(mesh: InstancedMesh2, next: () => number, steps: number): Generator<string> {
+    const pick = (): number => Math.floor(next() * mesh._instanceIdEnd);
+    const place = (id: number, x: number, z: number): void => {
+      if (!mesh.getActiveAt(id)) return;
+      mesh.setMatrixAt(id, new Matrix4().makeRotationY(next() * 6).setPosition(x, (next() - 0.5) * 10, z));
+    };
+    const changes: Record<string, () => void> = {
+      'moves a group': () => {
+        const start = pick(), count = 20 + Math.floor(next() * 150), x = (next() - 0.5) * 120, z = (next() - 0.5) * 120;
+        for (let id = start; id < Math.min(start + count, mesh._instanceIdEnd); id++) place(id, x + next() * 12, z + next() * 12);
+      },
+      'moves single instances': () => {
+        for (let i = 0, count = 1 + Math.floor(next() * 40); i < count; i++) place(pick(), (next() - 0.5) * 100, (next() - 0.5) * 100);
+      },
+      'moves everything a little': () => {
+        for (let id = 0; id < mesh._instanceIdEnd; id++) if (mesh.getActiveAt(id)) translate(mesh, id, next() * 0.2, next() * 0.2);
+      },
+      'removes instances': () => {
+        for (let i = 0, count = Math.floor(next() * 60); i < count; i++) mesh.removeInstances(pick());
+      },
+      'removes a group': () => {
+        const start = pick();
+        for (let id = start; id < Math.min(start + 50, mesh._instanceIdEnd); id++) mesh.removeInstances(id);
+      },
+      'adds instances': () => {
+        const x = (next() - 0.5) * 60;
+        mesh.addInstances(Math.floor(next() * 80), (entity) => entity.position.set(x + next() * 20, next() * 5, (next() - 0.5) * 60));
+      },
+      'hides and shows instances': () => {
+        for (let i = 0, count = Math.floor(next() * 80); i < count; i++) mesh.setVisibilityAt(pick(), next() < 0.5);
+      },
+      'hides or shows a group': () => {
+        const start = pick(), visible = next() < 0.5;
+        for (let id = start; id < Math.min(start + 100, mesh._instanceIdEnd); id++) mesh.setVisibilityAt(id, visible);
+      },
+      resizes: () => {
+        if (next() < 0.2) mesh.resizeCapacity(Math.max(mesh._instanceIdEnd, 600 + Math.floor(next() * 600)));
+      },
+      'stays calm': () => {
+        for (let pass = 0; pass < 40; pass++) select(mesh);
+      }
+    };
+    const names = Object.keys(changes);
+    for (let step = 0; step < steps; step++) {
+      const name = names[Math.floor(next() * names.length)];
+      changes[name]();
+      yield `step ${step} ${name}`;
+    }
+  }
+
+  it.each([1, 2, 3, 4])('selects and queries like a test of every box (seed %s)', (seed) => {
+    const next = random(seed);
+    const mesh = create(800, next);
+    for (const _step of changeAtRandom(mesh, next, 60)) expectReference(mesh);
+  });
+
+  it.each([5, 6, 7, 8])('selects the level of every distance (seed %s)', (seed) => {
+    const next = random(seed);
+    const mesh = create(800, next);
+    mesh.addLOD(new BoxGeometry(), new MeshBasicMaterial(), 20);
+    mesh.addLOD(new BoxGeometry(), new MeshBasicMaterial(), 45);
+    for (const _step of changeAtRandom(mesh, next, 60)) {
+      expectReference(mesh);
+      expectLevels(mesh, [0, 20, 45]);
+    }
   });
 });
 

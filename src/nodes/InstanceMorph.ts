@@ -1,4 +1,4 @@
-import type { BufferAttribute, BufferGeometry, Event, InterleavedBufferAttribute, Mesh } from 'three';
+import type { BufferAttribute, BufferGeometry, Event, InterleavedBufferAttribute, Material, Mesh } from 'three';
 import { DataArrayTexture, FloatType } from 'three';
 import {
   float, If, int, ivec2, Loop, mix, normalLocal, positionLocal, positionPrevious, property, uniform, varying, vec3, vec4,
@@ -10,6 +10,7 @@ import type { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import { morphsInstanceColors } from '../utils/morphAttributes.js';
 import { dataTextureNode } from './DataTextureNode.js';
 import { instanceId } from './InstanceId.js';
+import { liveVar } from './LiveVar.js';
 
 type MorphTargetList = ArrayLike<BufferAttribute | InterleavedBufferAttribute>;
 
@@ -78,11 +79,11 @@ export function instancedMorph(builder: NodeBuilder, mesh: InstancedMesh2): void
 
 /** Texel addresses are recomputed where each target is read: variables across the target loop measured slower on WebGPU. */
 export function createMorphInput(mesh: InstancedMesh2, builder: NodeBuilder): MorphInput {
-  const geometry = builder.geometry;
+  const geometry = builder.geometry as BufferGeometry;
   const buffer = mesh._morphBuffer as InstanceBuffer;
   const targets = getMorphTargets(geometry);
   const morphsNormals = builder.hasGeometryAttribute('normal') && targets.normalOffset !== -1;
-  const morphsColors = morphsInstanceColors(mesh, geometry, builder.material);
+  const morphsColors = morphsInstanceColors(mesh, geometry, builder.material as Material);
   const vertexTexel = int(vertexIndex).mul(targets.stride).toVar();
   const image = targets.texture.image;
 
@@ -106,7 +107,7 @@ function getTexel(vertexTexel: Node<'int'>, offset: number, width: number, heigh
 
 /** Sums the targets of the drawn vertex weighted by the instance; the target count is a build-time constant. */
 export function sumTargets(input: MorphInput): MorphSums {
-  const sums: MorphSums = { weight: float(0).toVar(), position: vec3(0).toVar(), normal: input.normal !== null ? vec3(0).toVar() : null };
+  const sums: MorphSums = { weight: float(0).toVar(), position: vec3(0).toVar(), normal: input.normal !== null ? liveVar(vec3(0)) : null };
   const fullRows = input.count >> 2;
   const remaining = input.count & 3;
 
@@ -157,7 +158,7 @@ function loadTarget(input: MorphInput, texel: Node<'ivec2'>, target: Node<'int'>
 
 /** Vertex color of the drawn instance morphed as three.js `morphColor`; valid only where `morphsInstanceColors` holds. */
 export function morphedVertexColor(builder: NodeBuilder): Node<'vec4'> {
-  const geometry = builder.geometry;
+  const geometry = builder.geometry as BufferGeometry;
   const color = geometry.hasAttribute('color') ? vec4(vertexColor()) : vec4(1);
   const targets = geometry.morphAttributes.color as Array<BufferAttribute | InterleavedBufferAttribute>;
 

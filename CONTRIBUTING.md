@@ -6,7 +6,7 @@ Contributors and agents start from [AGENTS.md](AGENTS.md). Contracts and interna
 
 ## Setup
 
-Use Node 22.18 or newer within major 22 (`.node-version` selects Node 22). three.js 0.187.0 is pinned for development; peer support is limited to r187 until other releases are tested.
+Use Node 22.18 or newer within major 22 (`.node-version` selects Node 22). three.js 0.188.0 is pinned for development; peer support is limited to r188 until other releases are tested.
 
 ```sh
 npm ci

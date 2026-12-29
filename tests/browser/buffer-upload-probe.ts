@@ -66,9 +66,9 @@ export async function bufferUploadProbe(backend: 'webgl' | 'fallback' | 'webgpu'
       instanceBuffer.prepare();
       const material = backend === 'webgpu'
         ? new MeshBasicNodeMaterial({ colorNode: vec3(
-            storage((instanceBuffer.adapter as StorageInstanceData).attribute, 'float', instanceBuffer.array.length).element(uint(0)),
-            storage((instanceBuffer.adapter as StorageInstanceData).attribute, 'float', instanceBuffer.array.length).element(uint(1)),
-            storage((instanceBuffer.adapter as StorageInstanceData).attribute, 'float', instanceBuffer.array.length).element(uint(2))
+            storage((instanceBuffer.adapter as StorageInstanceData).attribute, 'float').element(uint(0)),
+            storage((instanceBuffer.adapter as StorageInstanceData).attribute, 'float').element(uint(1)),
+            storage((instanceBuffer.adapter as StorageInstanceData).attribute, 'float').element(uint(2))
           ) })
         : new MeshBasicMaterial({ map: (instanceBuffer.adapter as TextureInstanceData).texture });
       const scene = new Scene();

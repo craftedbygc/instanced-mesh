@@ -5,8 +5,8 @@ import type { RendererContext } from '../renderers/RendererContext.js';
 import { getActiveInstallation, Installation, setActiveInstallation } from './ActiveInstallation.js';
 import { trackColorMask } from './webgl-shared/ColorMask.js';
 import { patchMethod, restorePatches } from './MethodPatcher.js';
+import { patchSerialization } from './Serialization.js';
 import { patchInstancedMeshDraw } from './webgl/InstancedMeshDraw.js';
-import { patchSerialization } from './webgl/Serialization.js';
 import { patchMaterialReference } from './node/MaterialReference.js';
 import { patchRenderCacheKey } from './node/RenderCacheKey.js';
 import { patchSetupDiffuseColor } from './node/SetupDiffuseColor.js';
@@ -85,6 +85,7 @@ function prepareWebGPURenderer(renderer: WebGPURenderer): RendererContext {
   if (!isWebGPUBackend && backend.isWebGLBackend !== true) throw unsupported('WebGPURenderer backend');
 
   patchRendererDispose(renderer);
+  patchSerialization();
   installWebGPURendererPatches(renderer);
 
   if (isWebGPUBackend) return new WebGPURendererContext(renderer);

@@ -8,7 +8,7 @@ export interface FakeRenderObject {
 }
 
 /**
- * Stand-in for a three.js 0.187.0 render object built for `object`: as `RenderObject`, it listens to the object's `dispose` event
+ * Stand-in for a three.js 0.188.0 render object built for `object`: as `RenderObject`, it listens to the object's `dispose` event
  * until it is disposed, and its `dispose` removes that listener first. `onDispose` runs at each disposal.
  */
 export function fakeRenderObject(object: Object3D, onDispose: () => void = () => undefined): FakeRenderObject {

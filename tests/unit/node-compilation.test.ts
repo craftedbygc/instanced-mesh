@@ -197,7 +197,6 @@ describe('stable shader access to replaceable resources', () => {
       expect(first).toHaveLength(1);
       expect(second[0]).toBe(first[0]);
       expect(first[0].value).toBe(adapter.attribute);
-      expect(first[0].bufferCount).toBe(18);
       buffer.increaseCapacity(100);
       expect(first[0].value).toBe(adapter.attribute);
       expect(adapter.attribute.array).toBe(buffer.array);

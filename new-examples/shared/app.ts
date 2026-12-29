@@ -5,6 +5,7 @@ import Stats from 'stats-gl';
 import { WebGPURenderer } from 'three/webgpu';
 import { prepareInstancedRenderer } from '@three.ez/instanced-mesh';
 import { createCodePanel } from './code.js';
+import { timeRender } from './gpu-time.js';
 import { hint } from './hints.js';
 
 export type RendererOption = 'webgl' | 'webgpu' | 'fallback';
@@ -119,7 +120,7 @@ function createRenderer(option: RendererOption): WebGLRenderer | WebGPURenderer 
   const antialias = getSetting('aa') !== 'off';
   if (option === 'webgl') return new WebGLRenderer({ antialias });
   const outputBufferType = getSetting('output') === 'byte' ? UnsignedByteType : HalfFloatType;
-  return new WebGPURenderer({ antialias, trackTimestamp: true, forceWebGL: option === 'fallback', outputBufferType });
+  return new WebGPURenderer({ antialias, forceWebGL: option === 'fallback', outputBufferType });
 }
 
 function getBackend(option: RendererOption, renderer: WebGLRenderer | WebGPURenderer): Backend {
@@ -349,6 +350,12 @@ export function runExample(setup: (context: ExampleContext) => Example | Promise
       for (const timer of timers) timer.flush();
     }
 
+    const draw = (): void => {
+      if (example.render) example.render();
+      else renderer.render(scene, camera);
+    };
+    const render = backend === 'webgl' ? draw : timeRender(renderer as WebGPURenderer, draw);
+
     function frame(): void {
       if (!running) return;
       try {
@@ -357,10 +364,7 @@ export function runExample(setup: (context: ExampleContext) => Example | Promise
         previous = now;
         example.update?.(delta);
         example.controls?.update(delta);
-        if (example.render) example.render();
-        else renderer.render(scene, camera);
-        // WebGPURenderer reports GPU time only after its timestamp queries are resolved.
-        if (backend !== 'webgl') void (renderer as WebGPURenderer).resolveTimestampsAsync();
+        render();
         stats.update();
         refresh(delta);
         document.body.dataset['state'] = 'running';

@@ -115,7 +115,7 @@ Baked playback shows one clip per instance, or two during a fade or a held blend
 
 ## 22. One rule for morphed vertex colors with mixed item sizes
 
-Classic WebGL and the node renderers follow their own three.js 0.187.0 renderer for color targets ([morph](features/morph.md#color-targets)), so the configurations draw differently when the `color` attribute and the color targets have different item sizes, or without a `color` attribute: classic decides the alpha by the attribute (`USE_COLOR_ALPHA`), counts RGB targets as alpha 1 (alpha `a · base + Σ wᵢ`: absolute targets pull it towards 1, relative ones raise it above 1) and reads `(0, 0, 0, 1)` for a missing attribute; node renderers decide by the first target, keep the vertex alpha for RGB targets and use white without the attribute.
+Classic WebGL and the node renderers follow their own three.js 0.188.0 renderer for color targets ([morph](features/morph.md#color-targets)), so the configurations draw differently when the `color` attribute and the color targets have different item sizes, or without a `color` attribute: classic decides the alpha by the attribute (`USE_COLOR_ALPHA`), counts RGB targets as alpha 1 (alpha `a · base + Σ wᵢ`: absolute targets pull it towards 1, relative ones raise it above 1) and reads `(0, 0, 0, 1)` for a missing attribute; node renderers decide by the first target, keep the vertex alpha for RGB targets and use white without the attribute.
 
 - The node rule is the one without artifacts. On classic WebGL it needs a replacement of `morphcolor_vertex` with a variant bit for RGBA targets, and, for RGBA targets on an RGB attribute or a missing attribute, a change of `color_vertex`/`color_fragment`, which are not instancing chunks.
 - Decide whether instancing should correct three.js here or keep parity with a `Mesh` on each renderer, which the tests check now.
@@ -174,7 +174,7 @@ Per-instance opacity blends only when the material is transparent ([color](featu
 
 Found by reading the code, never reproduced. Each needs a regression test that fails before it is fixed, or is dropped if the test passes.
 
-- **`ArrayCamera` on native WebGPU**: three.js 0.187.0 draws every sub-camera of an `ArrayCamera` with one render object, so selection runs once with the `ArrayCamera` frustum and one draw-index buffer per call depth. Check that a user `ArrayCamera` (not XR) does not cull instances visible only in one sub-camera.
+- **`ArrayCamera` on native WebGPU**: three.js 0.188.0 draws every sub-camera of an `ArrayCamera` with one render object, so selection runs once with the `ArrayCamera` frustum and one draw-index buffer per call depth. Check that a user `ArrayCamera` (not XR) does not cull instances visible only in one sub-camera.
 - **Half floats**: `roundToHalf` (`src/utils/halfFloat.ts`) lets `NaN` through its range check (`Math.abs(NaN) > 65504` is false); only reachable from mixer sampling in `SkeletalAnimationBake.addClip`.
 
 ## 30. Array overload for `removeInstances`

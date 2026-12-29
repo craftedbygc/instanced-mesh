@@ -27,7 +27,7 @@ export function patchSetupPosition(): void {
     if (!isInstancedMesh2(mesh)) return original.call(this, builder);
 
     const positionNode = this.positionNode;
-    const geometry = builder.geometry;
+    const geometry = builder.geometry as BufferGeometry;
     const hasMorphInput = mesh._morphBuffer !== null || mesh._instanceOwner._morphBake !== null;
     const isMorphed = hasMorphInput && geometry.morphAttributes.position !== undefined;
     const isSkinned = mesh.skeleton !== null && drawsSkinned(geometry);
@@ -63,7 +63,7 @@ function prepareInstanceReads(builder: NodeBuilder, mesh: InstancedMesh2): void 
 
 function setupWithoutInstanceInputs(material: DisplacedMaterial, builder: NodeBuilder, original: NodeMaterial['setupPosition'],
   positionNode: NodeMaterial['positionNode'], isMorphed: boolean, displacementMap: Texture | null): void {
-  const geometry = builder.geometry;
+  const geometry = builder.geometry as BufferGeometry;
   const morphAttributes = isMorphed ? geometry.morphAttributes : null;
 
   hideInstanceInputs(material, geometry, isMorphed, displacementMap);

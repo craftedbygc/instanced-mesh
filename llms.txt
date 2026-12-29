@@ -1,6 +1,6 @@
 # @three.ez/instanced-mesh
 
-> `InstancedMesh2`: a TypeScript replacement for three.js `InstancedMesh` (three.js r187). One geometry drawn many times with per-instance transform, color, opacity, visibility, uniforms, morph weights and skeleton pose, plus per-instance frustum culling (linear or BVH), sorting, LOD, shadow LOD, baked skeletal and morph (vertex animation texture) animation played on the GPU and raycasting. Runs on `WebGLRenderer`, on `WebGPURenderer` with native WebGPU and on `WebGPURenderer` with the WebGL2 fallback (`forceWebGL` included), with the same API.
+> `InstancedMesh2`: a TypeScript replacement for three.js `InstancedMesh` (three.js r188). One geometry drawn many times with per-instance transform, color, opacity, visibility, uniforms, morph weights and skeleton pose, plus per-instance frustum culling (linear or BVH), sorting, LOD, shadow LOD, baked skeletal and morph (vertex animation texture) animation played on the GPU and raycasting. Runs on `WebGLRenderer`, on `WebGPURenderer` with native WebGPU and on `WebGPURenderer` with the WebGL2 fallback (`forceWebGL` included), with the same API.
 
 When to use it:
 - Use `InstancedMesh2` to draw many copies of one geometry (vegetation, rocks, crowds, buildings, props, particles) when instances are added or removed, move out of view, need per-instance color, opacity, visibility, uniforms, LOD, sorting, raycasting, morph targets or skeletal animation, or when a large population needs culling.
@@ -8,7 +8,7 @@ When to use it:
 - Part of three.ez (https://github.com/agargaro/three.ez), a collection of libraries that simplify three.js development.
 
 Package facts:
-- ESM only, `import { InstancedMesh2 } from '@three.ez/instanced-mesh'`. Peer dependency: `three` `>=0.187.0 <0.188.0`. Types are bundled.
+- ESM only, `import { InstancedMesh2 } from '@three.ez/instanced-mesh'`. Peer dependency: `three` `>=0.188.0 <0.189.0`. Types are bundled.
 - `InstancedMesh2` extends `THREE.Mesh`, not `THREE.InstancedMesh`.
 - An instance is identified by a stable integer ID. Removing an instance never changes other IDs; a freed ID may be reused by a later `addInstances`. Culling, sorting and LOD never move instance data.
 

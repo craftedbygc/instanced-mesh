@@ -9,7 +9,7 @@
   <p><sub>Part of <a href="https://github.com/agargaro/three.ez"><b>three.ez</b></a>, a collection of libraries that simplify three.js development.</sub></p>
 
   [![npm beta](https://img.shields.io/npm/v/@three.ez/instanced-mesh/beta?label=npm%20beta)](https://www.npmjs.com/package/@three.ez/instanced-mesh?activeTab=versions)
-  [![three.js r187](https://img.shields.io/badge/three.js-r187-049ef4)](https://github.com/mrdoob/three.js/releases/tag/r187)
+  [![three.js r188](https://img.shields.io/badge/three.js-r188-049ef4)](https://github.com/mrdoob/three.js/releases/tag/r188)
   [![License: MIT](https://img.shields.io/npm/l/@three.ez/instanced-mesh)](https://github.com/agargaro/instanced-mesh/blob/webgpu/LICENSE)
   [![Stars](https://badgen.net/github/stars/agargaro/instanced-mesh)](https://github.com/agargaro/instanced-mesh)
   [![Discord](https://img.shields.io/badge/chat-discord-5865f2?logo=discord&logoColor=white)](https://discord.gg/MVTwrdX3JM)
@@ -48,11 +48,11 @@
 ## Install
 
 ```bash
-npm install @three.ez/instanced-mesh@beta three@0.187
+npm install @three.ez/instanced-mesh@beta three@0.188
 ```
 
 > [!NOTE]
-> `1.0` is in beta: without `@beta`, npm installs `0.3.x`, which has a different API ([upgrade guide](https://github.com/agargaro/instanced-mesh/blob/webgpu/BREAKING-CHANGES.md), [0.3.x docs](https://agargaro.github.io/instanced-mesh/legacy/)). Requires three.js r187.
+> `1.0` is in beta: without `@beta`, npm installs `0.3.x`, which has a different API ([upgrade guide](https://github.com/agargaro/instanced-mesh/blob/webgpu/BREAKING-CHANGES.md), [0.3.x docs](https://agargaro.github.io/instanced-mesh/legacy/)). Requires three.js r188.
 
 <details>
 <summary>Without a bundler (import map)</summary>
@@ -61,10 +61,10 @@ npm install @three.ez/instanced-mesh@beta three@0.187
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
-    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
     "@three.ez/instanced-mesh": "https://cdn.jsdelivr.net/npm/@three.ez/instanced-mesh@1.0.0-beta.1/build/index.js"
   }
 }
@@ -122,7 +122,7 @@ Paste this into your project's `AGENTS.md`, `CLAUDE.md` or editor rules, so your
 Notes for agents:
 
 - [`llms.txt`](https://github.com/agargaro/instanced-mesh/blob/webgpu/llms.txt) is the API reference, shipped in the package; declarations are in `build/types/index.d.ts`.
-- Target three.js r187 and `@three.ez/instanced-mesh@beta`. Do not mix in `0.3.x` APIs (`renderer` option, `createEntities`, `autoUpdate`, `customSort`, `raycastOnlyFrustum`) or pages under `/legacy/`.
+- Target three.js r188 and `@three.ez/instanced-mesh@beta`. Do not mix in `0.3.x` APIs (`renderer` option, `createEntities`, `autoUpdate`, `customSort`, `raycastOnlyFrustum`) or pages under `/legacy/`.
 - Call `prepareInstancedRenderer(renderer)` (after `await renderer.init()` on WebGPU) before creating any mesh.
 - `InstancedMesh2` extends `Mesh`, not `InstancedMesh`. Data is addressed by stable ID; culling, sorting and LOD never move it.
 - To change this library, start from [AGENTS.md](https://github.com/agargaro/instanced-mesh/blob/webgpu/AGENTS.md).

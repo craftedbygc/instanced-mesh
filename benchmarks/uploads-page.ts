@@ -184,7 +184,7 @@ async function runUploads(options: UploadOptions): Promise<UploadReport> {
     const adapter = buffer.adapter as unknown as { attribute?: StorageBufferAttribute; texture?: DataTexture };
     let material: MeshBasicNodeMaterial | MeshBasicMaterial | ShaderMaterial;
     if (adapter.attribute !== undefined) {
-      const element = storage(adapter.attribute, 'float', array.length).toReadOnly();
+      const element = storage(adapter.attribute, 'float').toReadOnly();
       material = new MeshBasicNodeMaterial({ colorNode: vec3(element.element(uint(0)), element.element(uint(1)), element.element(uint(2))) });
     } else if (classic) {
       material = new ShaderMaterial({

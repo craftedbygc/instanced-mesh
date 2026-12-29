@@ -5,10 +5,6 @@ import { TextureNode } from 'three/webgpu';
 
 /** Data texture read with integer loads: no UV transform and no y-flip, which three.js adds to every texture read. */
 class DataTextureNode extends TextureNode {
-  public setUpdateMatrix(): this {
-    return this;
-  }
-
   public setupUV(_builder: NodeBuilder, uvNode: Node): Node {
     return uvNode;
   }

@@ -479,7 +479,7 @@ export async function normalsProbe(kind: MorphBackend): Promise<ComparisonResult
   });
 }
 
-/** Vertex colors with RGBA color targets compared with a Mesh, relative (three.js 0.187.0 morphs vertex colors on every renderer). */
+/** Vertex colors with RGBA color targets compared with a Mesh, relative (three.js 0.188.0 morphs vertex colors on every renderer). */
 export async function colorsProbe(kind: MorphBackend): Promise<ComparisonResult> {
   return withHarness(kind, false, async (harness) => {
     const resources = new Resources();
@@ -544,7 +544,7 @@ function colorGeometry(resources: Resources, options: ColorGeometryOptions): Box
 export type ColorTargetVariant = 'rgb' | 'rgb-absolute' | 'rgba-absolute' | 'no-attribute' | 'normals' | 'instance-color' | 'mesh-influences' | 'lod';
 
 /**
- * Color targets with `vertexColors` compared with Mesh references (three.js 0.187.0 morphs vertex colors on every renderer):
+ * Color targets with `vertexColors` compared with Mesh references (three.js 0.188.0 morphs vertex colors on every renderer):
  * 'rgb'/'rgb-absolute': RGB targets, relative and absolute. 'rgba-absolute': RGBA targets, absolute. 'no-attribute': absolute RGBA targets
  * on a geometry without a color attribute. 'normals': color and normal targets with a lit material. 'instance-color': instance
  * colors and opacities with an alpha test, against meshes with that color and opacity in their materials. 'mesh-influences': the

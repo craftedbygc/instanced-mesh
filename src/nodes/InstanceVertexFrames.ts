@@ -1,4 +1,4 @@
-import type { BufferGeometry, Mesh } from 'three';
+import type { BufferGeometry, Material, Mesh } from 'three';
 import { float, If, int, ivec2, mix, normalLocal, positionLocal, positionPrevious, reference, uniform, vec3, vec4, vertexIndex } from 'three/tsl';
 import type { Node, NodeBuilder, NodeFrame, TextureNode } from 'three/webgpu';
 import type { InstanceBuffer } from '../core/InstanceBuffer.js';
@@ -13,6 +13,7 @@ import { dataTextureNode } from './DataTextureNode.js';
 import type { FramePair } from './AnimationPlayback.js';
 import { instanceId } from './InstanceId.js';
 import { createMorphInput, morphColorBase, morphColorSum, sumTargets, updateRelative } from './InstanceMorph.js';
+import { liveVar } from './LiveVar.js';
 
 interface VertexFramesInput {
   frames: TextureNode;
@@ -38,8 +39,8 @@ export function instancedVertexFrames(builder: NodeBuilder, mesh: InstancedMesh2
   const bake = mesh._instanceOwner._morphBake as MorphAnimationBake;
   const input = createInput(builder, mesh, bake);
   const shape: MorphShape = {
-    base: float(0).toVar(), position: vec3(0).toVar(), normal: input.normalSlot !== -1 ? vec3(0).toVar() : null,
-    color: input.colorSlot !== -1 ? vec4(0).toVar() : null, captured: float(0).toVar()
+    base: float(0).toVar(), position: vec3(0).toVar(), normal: input.normalSlot !== -1 ? liveVar(vec3(0)) : null,
+    color: input.colorSlot !== -1 ? liveVar(vec4(0)) : null, captured: float(0).toVar()
   };
 
   addPlaybackRows(builder, mesh, input, shape);
@@ -48,13 +49,13 @@ export function instancedVertexFrames(builder: NodeBuilder, mesh: InstancedMesh2
 }
 
 function createInput(builder: NodeBuilder, mesh: InstancedMesh2, bake: MorphAnimationBake): VertexFramesInput {
-  const geometry = builder.geometry;
+  const geometry = builder.geometry as BufferGeometry;
   const stride = getVertexStride(geometry);
   const morphsNormals = builder.hasGeometryAttribute('normal') && geometry.morphAttributes.normal !== undefined;
 
   return {
     frames: getFramesNode(bake, geometry), vertexTexel: int(vertexIndex).mul(stride).toVar(), normalSlot: morphsNormals ? 1 : -1,
-    colorSlot: morphsInstanceColors(mesh, geometry, builder.material) ? stride - 1 : -1,
+    colorSlot: morphsInstanceColors(mesh, geometry, builder.material as Material) ? stride - 1 : -1,
     relative: uniform(1).onObjectUpdate(updateRelative), interpolate: mesh._interpolateFrames
   };
 }

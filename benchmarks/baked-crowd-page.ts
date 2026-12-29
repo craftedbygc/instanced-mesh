@@ -1,5 +1,5 @@
 import { PerspectiveCamera, WebGLRenderer } from 'three';
-import { WebGPURenderer } from 'three/webgpu';
+import { GPUTimer, WebGPURenderer } from 'three/webgpu';
 import type { MonsterCrowd } from './baked-crowd/crowd.js';
 
 export type CrowdBackend = 'webgl' | 'fallback' | 'webgpu';
@@ -124,7 +124,7 @@ async function runCrowd(options: CrowdOptions): Promise<CrowdReport> {
   const errors: string[] = [];
   const renderer = options.backend === 'webgl'
     ? new WebGLRenderer({ antialias: true })
-    : new WebGPURenderer({ antialias: true, forceWebGL: options.backend === 'fallback', trackTimestamp: true });
+    : new WebGPURenderer({ antialias: true, forceWebGL: options.backend === 'fallback' });
   renderer.debug.onShaderError = () => {
     errors.push('Shader compilation failed');
   };
@@ -140,7 +140,7 @@ async function runCrowd(options: CrowdOptions): Promise<CrowdReport> {
     const crowd = await module.createMonsterCrowd(renderer, options.count, 7, backend, options.precision);
     module.prepareCrowdRenderer(crowd, renderer, backend);
     const camera = new PerspectiveCamera(50, options.width / options.height, 0.1, crowd.radius * 6);
-    const timestamps = backend !== 'webgl';
+    const timer = backend !== 'webgl' ? new GPUTimer(renderer as WebGPURenderer) : null;
     const pixel = new Uint8Array(4);
     const info = renderer.info as unknown as { render: { calls?: number; drawCalls?: number } };
 
@@ -150,11 +150,13 @@ async function runCrowd(options: CrowdOptions): Promise<CrowdReport> {
       await nextFrame();
       const start = performance.now();
       crowd.update(DELTA);
+      timer?.begin();
       renderer.render(crowd.scene, camera);
+      const gpuTiming = timer?.end();
       const cpuTime = performance.now() - start;
       await waitForGpu(renderer, backend, pixel);
       const frameTime = performance.now() - start;
-      const gpuTime = timestamps ? await (renderer as WebGPURenderer).resolveTimestampsAsync('render') : undefined;
+      const gpuTime = (await gpuTiming)?.delta;
       if (!record) return;
       cpu.push(cpuTime);
       frame.push(frameTime);

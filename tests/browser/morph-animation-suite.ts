@@ -7,7 +7,7 @@ import type { MorphAnimationBackend, MorphMaterialName } from './morph-animation
 
 const MATERIALS: MorphMaterialName[] = ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'normal', 'depth'];
 
-/** Material cases of a backend: node renderers of three.js 0.187.0 map no node material to `MeshDepthMaterial`, so a Mesh draws nothing there. */
+/** Material cases of a backend: node renderers of three.js 0.188.0 map no node material to `MeshDepthMaterial`, so a Mesh draws nothing there. */
 function materialCases(kind: MorphAnimationBackend): Array<[MorphMaterialName, 'captured' | 'baked']> {
   const names = kind === 'webgl' ? MATERIALS : MATERIALS.filter((name) => name !== 'depth');
 

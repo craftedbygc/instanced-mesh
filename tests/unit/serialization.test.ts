@@ -29,11 +29,11 @@ const renderers: Array<[string, () => WebGLRenderer | WebGPURenderer]> = [
   ['WebGPURenderer (fallback)', () => nodeRenderer(WebGLBackend.prototype, { isWebGLBackend: true })]
 ];
 
-/** JSON object of an ordinary mesh with the state, uuid, geometry and material of `mesh`: written without any patch involved. */
+/** JSON object of an ordinary mesh with the state, uuid, geometry and material of `mesh`, without its draw `count`: written without any patch involved. */
 function referenceObject(mesh: InstancedMesh2): Record<string, unknown> {
   const reference = new Mesh().copy(mesh, false);
-  reference.uuid = mesh.uuid;
-  return { ...(reference.toJSON().object as unknown as Record<string, unknown>), type: 'InstancedMesh2' };
+  const { count: _count, ...object } = reference.toJSON().object as unknown as Record<string, unknown>;
+  return { ...object, uuid: mesh.uuid, type: 'InstancedMesh2' };
 }
 
 describe('serialization independent of the renderer', () => {

@@ -61,7 +61,7 @@ export interface UniformsResult {
   recompiled: number;
   /** Programs added by a mesh with an equal layout and by a mesh with a different layout ('programs'). */
   programs: number[];
-  /** Error reported by three.js for the node build, which three.js 0.187.0 logs instead of throwing ('missingFallback'). */
+  /** Error reported by three.js for the node build, which three.js 0.188.0 logs instead of throwing ('missingFallback'). */
   error: string | null;
 }
 

@@ -1,3 +1,4 @@
+import type { BufferGeometry } from 'three';
 import type { Node, NodeBuilder } from 'three/webgpu';
 import { NodeMaterial } from 'three/webgpu';
 import { diffuseColor, float, materialOpacity } from 'three/tsl';
@@ -13,7 +14,7 @@ export function patchSetupDiffuseColor(): void {
     const mesh = builder.object;
     const isInstanced = isInstancedMesh2(mesh);
     const instanceColor = isInstanced && mesh._colorBuffer !== null ? instancedColor(builder, mesh) : null;
-    const morphColor = isInstanced && morphsInstanceColors(mesh, builder.geometry, this) ? morphedVertexColor(builder) : null;
+    const morphColor = isInstanced && morphsInstanceColors(mesh, builder.geometry as BufferGeometry, this) ? morphedVertexColor(builder) : null;
 
     if (instanceColor !== null || morphColor !== null) {
       setupWithInstanceColors(this, builder, original, instanceColor, morphColor);

@@ -32,7 +32,7 @@ it('scatters listed instances bit-exactly and uploads ranges below and above the
     for (let i = 0; i < array.length; i++) array[i] = i;
     buffer.markAllDirty();
     buffer.prepare();
-    const element = storage(adapter.attribute, 'float', array.length).toReadOnly();
+    const element = storage(adapter.attribute, 'float').toReadOnly();
     const material = new MeshBasicNodeMaterial({ colorNode: vec3(element.element(uint(0)), element.element(uint(1)), element.element(uint(2))) });
     const scene = new Scene();
     scene.add(new Mesh(geometry, material));

@@ -103,5 +103,10 @@ declare module 'three' {
     _y: number;
     _z: number;
     _w: number;
+    _onChange(callback: () => void): this;
+  }
+
+  interface Euler {
+    _onChange(callback: () => void): this;
   }
 }

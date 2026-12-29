@@ -68,7 +68,7 @@ export class StorageDrawIndices implements DrawIndexAdapter {
     let node = this._node;
     if (node === null) {
       const attribute = this.attributes[0];
-      node = storage(attribute, 'uint', attribute.array.length).toReadOnly();
+      node = storage(attribute, 'uint').toReadOnly();
       this._node = node;
     }
     return node.element(select(this.reverseNode.equal(1), this.lastNode.sub(index), index));

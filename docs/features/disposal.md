@@ -15,7 +15,7 @@ class InstancedMesh2 {
 }
 ```
 
-No parameters, no return value, no errors. Same name and signature as legacy and as `Object3D.dispose` in three.js 0.187.0, which only dispatches the `dispose` event; the override calls it first.
+No parameters, no return value, no errors. Same name and signature as legacy and as `Object3D.dispose` in three.js 0.188.0, which only dispatches the `dispose` event; the override calls it first.
 
 ## Contracts
 

@@ -1,6 +1,6 @@
 # Project guidelines
 
-TypeScript rewrite of `@three.ez/instanced-mesh` for three.js 0.187.0, supporting `WebGLRenderer`, `WebGPURenderer` on actual WebGPU, and its WebGL2 fallback (including `forceWebGL`). Priorities: correctness, performance, usability. Preserve legacy functionality, not legacy bugs.
+TypeScript rewrite of `@three.ez/instanced-mesh` for three.js 0.188.0, supporting `WebGLRenderer`, `WebGPURenderer` on actual WebGPU, and its WebGL2 fallback (including `forceWebGL`). Priorities: correctness, performance, usability. Preserve legacy functionality, not legacy bugs.
 
 ## Documents
 

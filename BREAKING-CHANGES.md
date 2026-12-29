@@ -1,10 +1,10 @@
 # Breaking changes from 0.3.x to 1.0
 
-`1.0` is a TypeScript rewrite for three.js r187 that supports `WebGLRenderer` and `WebGPURenderer` (native WebGPU and its WebGL2 fallback). Behaviors that were bugs in 0.3.x are fixed, not preserved.
+`1.0` is a TypeScript rewrite for three.js r188 that supports `WebGLRenderer` and `WebGPURenderer` (native WebGPU and its WebGL2 fallback). Behaviors that were bugs in 0.3.x are fixed, not preserved.
 
 ## Requirements
 
-- `three` is a peer dependency pinned to `>=0.187.0 <0.188.0`. Other three.js versions are not supported.
+- `three` is a peer dependency pinned to `>=0.188.0 <0.189.0`. Other three.js versions are not supported.
 - Node `>=22.18.0` for development and tooling.
 - The package is ESM only: `build/index.cjs` and `require('@three.ez/instanced-mesh')` no longer exist. The entry point is `build/index.js`, with declarations in `build/types/`.
 

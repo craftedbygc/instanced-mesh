@@ -662,7 +662,7 @@ export async function morphAnimationColorsProbe(kind: MorphAnimationBackend, rel
   });
 }
 
-/** Mesh materials whose vertex shaders morph in three.js 0.187.0 (`MeshDistanceMaterial` is covered by the point shadow probes). */
+/** Mesh materials whose vertex shaders morph in three.js 0.188.0 (`MeshDistanceMaterial` is covered by the point shadow probes). */
 export type MorphMaterialName = 'basic' | 'lambert' | 'phong' | 'standard' | 'physical' | 'toon' | 'matcap' | 'normal' | 'depth';
 
 function createMorphMaterial(name: MorphMaterialName): Material {

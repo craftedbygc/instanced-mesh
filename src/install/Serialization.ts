@@ -1,10 +1,10 @@
 import type { JSONMeta, MeshJSON } from 'three';
-import { InstancedMesh2 } from '../../core/InstancedMesh2.js';
-import { patchMethod } from '../MethodPatcher.js';
+import { InstancedMesh2 } from '../core/InstancedMesh2.js';
+import { patchMethod } from './MethodPatcher.js';
 
 const instancedMeshFields: readonly string[] = ['count', 'instanceMatrix', 'instanceColor'];
 
-/** Keeps the JSON independent of the WebGLRenderer integration, which makes three.js write instanced-mesh fields. */
+/** Keeps the instanced-mesh fields out of the JSON: three.js writes the draw `count` of every mesh, and the others with WebGLRenderer. */
 export function patchSerialization(): void {
   patchMethod(InstancedMesh2.prototype, 'toJSON', (original) => function (this: InstancedMesh2, meta?: JSONMeta): MeshJSON {
     const output = original.call(this, meta);

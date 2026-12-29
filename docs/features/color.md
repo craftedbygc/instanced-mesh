@@ -56,7 +56,7 @@ Differences from legacy:
 ## Backend impact
 
 - **Classic WebGL**: an interpolated `vec4` varying, equal on every vertex of the instance, carries color and opacity; after `color_fragment` the fragment shader multiplies `diffuseColor` (RGBA). Opacity adds no shader variant.
-- **WebGPU and fallback**: the `setupDiffuseColor` patch reads the color as `vec4` into one vertex varying (`instancedColor`, by the stable-ID varying `ezim2Id`), so builds without the diffuse color (depth, `MeshNormalNodeMaterial`) never read it, as classic materials without `color_fragment`. It applies alpha before alpha test by passing the instance alpha through `opacityNode` for the duration of the original call (`float(opacityNode ?? materialOpacity) · alpha`, restored in `finally`, as `setupPosition` restores `positionNode`), then multiplies RGB. `opacityNode` is read only in `setupDiffuseColor` (0.187.0), and the material cache key is computed before the build, so the temporary value never reaches it.
+- **WebGPU and fallback**: the `setupDiffuseColor` patch reads the color as `vec4` into one vertex varying (`instancedColor`, by the stable-ID varying `ezim2Id`), so builds without the diffuse color (depth, `MeshNormalNodeMaterial`) never read it, as classic materials without `color_fragment`. It applies alpha before alpha test by passing the instance alpha through `opacityNode` for the duration of the original call (`float(opacityNode ?? materialOpacity) · alpha`, restored in `finally`, as `setupPosition` restores `positionNode`), then multiplies RGB. `opacityNode` is read only in `setupDiffuseColor` (0.188.0), and the material cache key is computed before the build, so the temporary value never reaches it.
 
 ## Tests
 

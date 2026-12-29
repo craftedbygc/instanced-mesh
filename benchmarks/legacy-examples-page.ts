@@ -1,7 +1,7 @@
 import { Frustum, Matrix4, REVISION, Sphere, TextureLoader, WebGLRenderer } from 'three';
 import type { Camera, Object3D, Scene, Texture } from 'three';
 import type { InstancedMesh2 } from './legacy-examples/library.js';
-import { WebGPURenderer } from 'three/webgpu';
+import { GPUTimer, WebGPURenderer } from 'three/webgpu';
 import { loadLibrary } from './legacy-examples/common.js';
 import type { ExampleDefinition, Renderer, SceneContext } from './legacy-examples/common.js';
 import { referenceExamples } from './legacy-examples/references.js';
@@ -181,7 +181,7 @@ async function runLegacyExample(options: LegacyExampleOptions): Promise<LegacyEx
   const gpuTimestamps = options.mode === 'gpu';
   const renderer: Renderer = options.backend === 'webgl'
     ? new WebGLRenderer({ antialias: definition.antialias, powerPreference: 'high-performance' })
-    : new WebGPURenderer({ antialias: definition.antialias, forceWebGL: options.backend === 'fallback', trackTimestamp: gpuTimestamps, powerPreference: 'high-performance' });
+    : new WebGPURenderer({ antialias: definition.antialias, forceWebGL: options.backend === 'fallback', powerPreference: 'high-performance' });
   renderer.debug.onShaderError = () => {
     errors.push('Shader compilation failed');
   };
@@ -214,6 +214,7 @@ async function runLegacyExample(options: LegacyExampleOptions): Promise<LegacyEx
     if (options.diagnose) wrapCulling(scene, culling);
 
     let frame = 0;
+    const timer = gpuTimestamps ? new GPUTimer(renderer as WebGPURenderer) : null;
     const step = async (): Promise<number> => {
       await nextFrame();
       const start = performance.now();
@@ -241,13 +242,14 @@ async function runLegacyExample(options: LegacyExampleOptions): Promise<LegacyEx
     let gpuNote = '';
     if (backend === 'webgpu') {
       for (let i = 0; i < options.gpuFrames; i++) {
+        timer?.begin();
         await step();
-        if (!gpuTimestamps) continue;
-        const ms = await (renderer as WebGPURenderer).resolveTimestampsAsync('render');
-        if (typeof ms === 'number' && ms > 0) gpuMs.push(ms);
+        if (timer === null) continue;
+        const ms = (await timer.end())?.delta;
+        if (ms !== undefined && ms > 0) gpuMs.push(ms);
         else gpuRejected++;
       }
-      gpuNote = gpuTimestamps ? 'WebGPU render-pass timestamps (trackTimestamp, separate page)' : 'measured in the gpu-mode page';
+      gpuNote = gpuTimestamps ? 'WebGPU render-pass timestamps (GPUTimer, separate page)' : 'measured in the gpu-mode page';
     } else {
       const gl = glOf(renderer, backend);
       const extension = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerQueryExtension | null;

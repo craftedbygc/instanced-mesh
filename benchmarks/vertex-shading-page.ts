@@ -4,7 +4,7 @@ import {
   MeshStandardMaterial, NumberKeyframeTrack, OrthographicCamera, PlaneGeometry, Quaternion, QuaternionKeyframeTrack, Scene, Skeleton, SphereGeometry,
   Uint16BufferAttribute, Vector3, WebGLRenderer, WebGLRenderTarget
 } from 'three';
-import { WebGPURenderer } from 'three/webgpu';
+import { GPUTimer, WebGPURenderer } from 'three/webgpu';
 import type { InstancedMesh2, MorphAnimationBake, SkeletalAnimationBake } from '../src/index.js';
 
 export type ShadingBackend = 'webgl' | 'fallback' | 'webgpu';
@@ -438,7 +438,7 @@ function rendererName(gl: WebGL2RenderingContext): string {
 }
 
 async function createNodeDriver(library: LibraryModule, options: ShadingOptions, errors: string[]): Promise<Driver> {
-  const renderer = new WebGPURenderer({ antialias: false, forceWebGL: options.backend === 'fallback', trackTimestamp: true });
+  const renderer = new WebGPURenderer({ antialias: false, forceWebGL: options.backend === 'fallback' });
   renderer.debug.onShaderError = () => {
     errors.push('Shader compilation failed');
   };
@@ -446,6 +446,8 @@ async function createNodeDriver(library: LibraryModule, options: ShadingOptions,
   await library.prepareInstancedRenderer(renderer);
   const backend = nodeBackendOf(renderer);
   const pixel = new Uint8Array(4);
+  const timer = new GPUTimer(renderer);
+  let timing: ReturnType<GPUTimer['end']> | null = null;
   renderer.setPixelRatio(1);
   renderer.setSize(options.width, options.height);
   renderer.setClearColor(0x000000, 1);
@@ -454,7 +456,9 @@ async function createNodeDriver(library: LibraryModule, options: ShadingOptions,
   return {
     backend,
     render: (fixture) => {
+      timer.begin();
       renderer.render(fixture.scene, fixture.camera);
+      timing = timer.end();
     },
     finish: async () => {
       if (backend === 'webgpu') {
@@ -464,7 +468,7 @@ async function createNodeDriver(library: LibraryModule, options: ShadingOptions,
       const gl = (renderer.backend as unknown as { gl: WebGL2RenderingContext }).gl;
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     },
-    gpuTime: async () => renderer.resolveTimestampsAsync('render'),
+    gpuTime: async () => (await timing)?.delta,
     capture: async (fixture, target) => {
       renderer.setRenderTarget(target);
       renderer.render(fixture.scene, fixture.camera);

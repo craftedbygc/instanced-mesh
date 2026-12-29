@@ -86,8 +86,7 @@ export class StorageInstanceData implements InstanceDataAdapter {
   }
 
   public createItemReader(id: Node<'int'>): InstanceItemReader {
-    const attribute = this.attribute;
-    const node = this._rowNode ??= storage(attribute, 'vec4', attribute.array.length / 4).toReadOnly();
+    const node = this._rowNode ??= storage(this.attribute, 'vec4').toReadOnly();
 
     return new StorageItemReader(node, id.mul(this._buffer.itemSize / 4));
   }

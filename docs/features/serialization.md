@@ -2,14 +2,15 @@
 
 Status: renderer independence of `toJSON` implemented (below). `clone` and `copy` implemented ([below](#clone-and-copy)). Instance data in JSON and the loader are pending; the legacy JSDoc contract further below is the starting point for them, and `tests/browser/serialization.test.ts` in the legacy repository is an additional specification.
 
-Files: `src/install/webgl/Serialization.ts` (the mesh `toJSON` patch), `src/install/Installation.ts`, `src/renderers/webgl/GLDrawIndices.ts` (attribute `toJSON`).
+Files: `src/install/Serialization.ts` (the mesh `toJSON` patch), `src/install/Installation.ts`, `src/renderers/webgl/GLDrawIndices.ts` (attribute `toJSON`).
 
 ## Renderer independence
 
 While a renderer is installed, the JSON of an `InstancedMesh2` and of the geometries it draws is the same with `WebGLRenderer` and `WebGPURenderer` (WebGPU and fallback): the mesh as an ordinary `Mesh` of type `InstancedMesh2`, and each geometry as before any mesh drew it. Meshes are not migrated on uninstall: geometries drawn under `WebGLRenderer` keep the draw-index attribute, which stays out of their JSON.
 
-- Without patches `Object3D.toJSON` writes the mesh as a `Mesh` with `type: 'InstancedMesh2'` (geometry, material, Object3D state). Instance data is not written yet (pending, see below).
-- The `WebGLRenderer` integration sets `isInstancedMesh = true` on the prototype, so three.js 0.187.0 `Object3D.toJSON` would write `type: 'InstancedMesh'`, `count`, `instanceMatrix` (the draw-index attribute, whose `toJSON` returns an empty attribute) and `instanceColor` when not `null`. The installation wraps `InstancedMesh2.prototype.toJSON`: after the original, the written object gets `type: 'InstancedMesh2'` back and is rebuilt without `count`, `instanceMatrix` and `instanceColor` (no `delete`). Children and the root/nested (`meta`) cases go through the same wrapper.
+- Without patches three.js 0.188.0 `Object3D.toJSON` writes the mesh as a `Mesh` with `type: 'InstancedMesh2'` (geometry, material, Object3D state) and, as for every mesh, its `count`: here the instances selected by the last draw, not state to save. Instance data is not written yet (pending, see below).
+- The `WebGLRenderer` integration sets `isInstancedMesh = true` on the prototype, so `Object3D.toJSON` would also write `type: 'InstancedMesh'`, `instanceMatrix` (the draw-index attribute, whose `toJSON` returns an empty attribute) and `instanceColor` when not `null`.
+- The installation, on every renderer, wraps `InstancedMesh2.prototype.toJSON`: after the original, the written object gets `type: 'InstancedMesh2'` back and is rebuilt without `count`, `instanceMatrix` and `instanceColor` (no `delete`). Children and the root/nested (`meta`) cases go through the same wrapper.
 - Geometries drawn by a mesh hold the draw-index attribute `ezim2Id` as a non-enumerable property of `geometry.attributes` while `WebGLRenderer` is installed ([ARCHITECTURE §6](../ARCHITECTURE.md#draw-indices)): `BufferGeometry.toJSON`, `copy` and `clone` enumerate attributes, so geometry JSON, clones and copies never contain it, with no geometry patch. A copy into a drawn geometry drops it until the next draw of that geometry defines it again. Other attributes, their order and every other geometry are untouched; a user attribute named `ezim2Id` on a geometry no mesh draws is kept.
 - The wrapper runs only during serialization: draws, selection and uploads are unchanged. It is restored on uninstall like every patch.
 

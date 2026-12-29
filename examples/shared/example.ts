@@ -4,6 +4,7 @@ import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 import Stats from 'stats-gl';
 import { WebGPURenderer } from 'three/webgpu';
 import { prepareInstancedRenderer } from '../../src/index.js';
+import { timeRender } from './gpu-time.js';
 
 export type RendererOption = 'webgl' | 'webgpu' | 'fallback';
 export type Backend = 'webgl' | 'webgpu' | 'webgl-fallback';
@@ -43,7 +44,7 @@ export function getRendererOption(): RendererOption {
 
 function createRenderer(option: RendererOption): WebGLRenderer | WebGPURenderer {
   if (option === 'webgl') return new WebGLRenderer({ antialias: true });
-  return new WebGPURenderer({ antialias: true, trackTimestamp: true, forceWebGL: option === 'fallback' });
+  return new WebGPURenderer({ antialias: true, forceWebGL: option === 'fallback' });
 }
 
 function getBackend(renderer: WebGLRenderer | WebGPURenderer): Backend {
@@ -173,6 +174,12 @@ export function runExample(setup: (context: ExampleContext) => ExampleScene | Pr
     let previous = performance.now();
     const startTime = previous;
 
+    const draw = (): void => {
+      if (example.render) example.render();
+      else renderer.render(scene, camera);
+    };
+    const render = backend === 'webgl' ? draw : timeRender(renderer as WebGPURenderer, draw);
+
     function frame(): void {
       if (!running) return;
       try {
@@ -180,12 +187,9 @@ export function runExample(setup: (context: ExampleContext) => ExampleScene | Pr
         const delta = Math.min((now - previous) / 1000, 0.1);
         previous = now;
         if (example.update) example.update(delta, (now - startTime) / 1000);
-        if (example.render) example.render();
-        else renderer.render(scene, camera);
+        render();
         if (example.afterRender) example.afterRender();
 
-        // WebGPURenderer reports GPU time only after its timestamp queries are resolved.
-        if (backend !== 'webgl') void (renderer as WebGPURenderer).resolveTimestampsAsync();
         stats.update();
         document.body.dataset['state'] = 'running';
       } catch (error) {

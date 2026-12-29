@@ -10,8 +10,8 @@ class LiveVarNode extends VarNode<unknown, Node> {
 }
 
 /**
- * As `toVar`, for a variable assigned in a branch and read only to assign a value of the fragment stage, such as `normalLocal`. three.js
- * 0.188.0 analyzes the position before the fragment stage, when nothing reads that value yet, and drops the assignments in the branch.
+ * As `toVar`, for a variable that the position code reads only to assign a value of the fragment stage, such as `normalLocal`. three.js
+ * 0.188.0 analyzes the position before the fragment stage, when nothing reads that value yet, and drops the assignments of the variable.
  */
 export function liveVar<TNodeType>(value: Node<TNodeType>): Node<TNodeType> {
   return nodeObject(new LiveVarNode(value)).toStack() as Node<TNodeType>;
